@@ -8704,6 +8704,22 @@ export default function App() {
 
   const mountedRef = useRef(true);
 
+  // Load the Google AdSense library once for the entire HEXAchi app.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+
+    const scriptId = "hexa-google-adsense";
+    if (document.getElementById(scriptId)) return;
+
+    const script = document.createElement("script");
+    script.id = scriptId;
+    script.async = true;
+    script.src =
+      "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2459239137356408";
+    script.crossOrigin = "anonymous";
+    document.head.appendChild(script);
+  }, []);
+
   useEffect(() => {
     mountedRef.current = true;
 
