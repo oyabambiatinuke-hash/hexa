@@ -10,7 +10,7 @@ import "./App.css";
   Authentication + Workspace
   ============================================================
 
-  REQUIRED VITE VARIABLES:::
+  REQUIRED VITE VARIABLES:
 
   VITE_SUPABASE_URL
   VITE_SUPABASE_PUBLISHABLE_KEY
@@ -260,23 +260,23 @@ const HEXA_THEMES = {
     icon: "🌌",
     description: "The original deep HEXA experience.",
     vars: {
-      "--hexa-bg": "#07090d",
-      "--hexa-panel": "#0d1118",
-      "--hexa-panel-2": "#111722",
-      "--hexa-panel-3": "#171e2b",
-      "--hexa-border": "rgba(255,255,255,.08)",
-      "--hexa-border-strong": "rgba(255,255,255,.14)",
-      "--hexa-text": "#f4f7fb",
-      "--hexa-muted": "#8e99aa",
-      "--hexa-accent": "#7c5cff",
-      "--hexa-accent-2": "#a78bfa",
-      "--hexa-success": "#30d158",
-      "--hexa-danger": "#ff4d67",
-      "--hexa-shadow": "0 24px 70px rgba(0,0,0,.35)",
-      "--hexa-chat-bg": "#090d14",
-      "--hexa-message-in": "#171e2b",
-      "--hexa-message-out": "#4b3ca7",
-      "--hexa-sidebar": "#090c12"
+      "--hexa-bg": "#171824",
+      "--hexa-panel": "#202231",
+      "--hexa-panel-2": "#282a3b",
+      "--hexa-panel-3": "#323448",
+      "--hexa-border": "rgba(230,226,255,.10)",
+      "--hexa-border-strong": "rgba(230,226,255,.18)",
+      "--hexa-text": "#f5f3ff",
+      "--hexa-muted": "#aaa8bd",
+      "--hexa-accent": "#9278ed",
+      "--hexa-accent-2": "#b7a5ff",
+      "--hexa-success": "#55d69a",
+      "--hexa-danger": "#ff7188",
+      "--hexa-shadow": "0 24px 70px rgba(12,10,25,.24)",
+      "--hexa-chat-bg": "#1b1d2b",
+      "--hexa-message-in": "#303246",
+      "--hexa-message-out": "#6252a8",
+      "--hexa-sidebar": "#1a1c29"
     }
   },
 
@@ -386,27 +386,27 @@ const HEXA_THEMES = {
 
   white: {
     id: "white",
-    name: "HEXA White",
+    name: "Soft Light",
     icon: "☀️",
-    description: "Pure white HEXA with black text and controls.",
+    description: "Soft ivory surfaces with muted charcoal and violet accents.",
     vars: {
-      "--hexa-bg": "#ffffff",
-      "--hexa-panel": "#ffffff",
-      "--hexa-panel-2": "#ffffff",
-      "--hexa-panel-3": "#f3f4f6",
-      "--hexa-border": "rgba(0,0,0,.09)",
-      "--hexa-border-strong": "rgba(0,0,0,.16)",
-      "--hexa-text": "#000000",
-      "--hexa-muted": "#4b5563",
-      "--hexa-accent": "#111111",
-      "--hexa-accent-2": "#000000",
+      "--hexa-bg": "#f5f3fa",
+      "--hexa-panel": "#fffefe",
+      "--hexa-panel-2": "#faf9fd",
+      "--hexa-panel-3": "#f0edf7",
+      "--hexa-border": "rgba(49,43,75,.10)",
+      "--hexa-border-strong": "rgba(49,43,75,.17)",
+      "--hexa-text": "#292638",
+      "--hexa-muted": "#777287",
+      "--hexa-accent": "#6f5ac8",
+      "--hexa-accent-2": "#9584df",
       "--hexa-success": "#0b7a4b",
       "--hexa-danger": "#c1121f",
-      "--hexa-shadow": "0 24px 70px rgba(0,0,0,.10)",
-      "--hexa-chat-bg": "#ffffff",
-      "--hexa-message-in": "#f4f4f5",
-      "--hexa-message-out": "#000000",
-      "--hexa-sidebar": "#ffffff"
+      "--hexa-shadow": "0 18px 55px rgba(45,37,80,.09)",
+      "--hexa-chat-bg": "#f8f6fc",
+      "--hexa-message-in": "#eeebf5",
+      "--hexa-message-out": "#6f5ac8",
+      "--hexa-sidebar": "#fffefe"
     }
   },
 
@@ -488,6 +488,7 @@ const NAV_ITEMS = [
   { id: "channels", label: "Channels", shortLabel: "Channels", hint: "Follow the pulse", icon: "▣" },
   { id: "calls", label: "Calls", shortLabel: "Calls", hint: "Voice & video", icon: "☎" },
   { id: "kora", label: "Kora", shortLabel: "Kora", hint: "Ask & create", icon: "✧" },
+  { id: "subscriptions", label: "Subscriptions", shortLabel: "Plans", hint: "Choose your HEXAchi plan", icon: "✧" },
   { id: "settings", label: "Settings", shortLabel: "Settings", hint: "Make it yours", icon: "⚙" },
 ];
 
@@ -760,144 +761,100 @@ function safeAlert(message, kind = "info") {
    PROFILE
    ============================================================ */
 
-const HEXA_PROFILE_BOOTSTRAPS_IN_FLIGHT = new Map();
+async function ensureHexaProfile(user) {
+  if (!user?.id) return null;
 
-function isRetryableHexaProfileError(error) {
-  const message = String(error?.message || error || "").toLowerCase();
-  const status = Number(error?.status || error?.statusCode || 0);
-  return (
-    [401, 408, 429, 500, 502, 503, 504].includes(status) ||
-    /failed to fetch|fetch failed|network|timeout|timed out|connection reset|connection closed|jwt issued at future|temporar|websocket/.test(message)
-  );
-}
-
-const waitForHexaProfileRetry = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function ensureHexaProfileAttempt(user) {
   const metadata = user.user_metadata || {};
-  const fullName = metadata.full_name || metadata.name || metadata.display_name || "";
-  const avatarUrl = metadata.avatar_url || metadata.picture || null;
 
-  // Crucial: do not INSERT when the lookup failed. A timeout/401 can make an
-  // existing profile look absent and cause a duplicate profiles_pkey error.
-  const { data: existing, error: selectError } = await supabase
-    .from("profiles")
-    .select("*")
-    .eq("id", user.id)
-    .maybeSingle();
+  const fullName =
+    metadata.full_name ||
+    metadata.name ||
+    metadata.display_name ||
+    "";
 
-  if (selectError) throw selectError;
+  const avatarUrl =
+    metadata.avatar_url ||
+    metadata.picture ||
+    null;
 
-  if (existing) {
-    const patch = {
-      email: user.email || existing.email || null,
+  try {
+    const { data: existing, error: selectError } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (selectError) {
+      console.warn("HEXA profile lookup:", selectError.message);
+    }
+
+    if (existing) {
+      const patch = {
+        email: user.email || existing.email || null,
+        is_anonymous: Boolean(user.is_anonymous),
+        guest_created_at: existing.guest_created_at || user.created_at || new Date().toISOString(),
+        guest_last_seen_at: Boolean(user.is_anonymous) ? new Date().toISOString() : existing.guest_last_seen_at || null,
+        updated_at: new Date().toISOString(),
+      };
+      try {
+        const { data: refreshed } = await supabase.from("profiles").update(patch).eq("id", user.id).select("*").single();
+        return refreshed || { ...existing, ...patch };
+      } catch {
+        return existing;
+      }
+    }
+
+    let username = makeUsername(user.email, fullName);
+
+    const { data: sameUsername } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("username", username)
+      .maybeSingle();
+
+    if (sameUsername) {
+      username = `${username}${Math.floor(Math.random() * 9999)}`;
+    }
+
+    const payload = {
+      id: user.id,
+      email: user.email || null,
+      username,
+      full_name: fullName || username,
+      avatar_url: avatarUrl,
       is_anonymous: Boolean(user.is_anonymous),
-      guest_created_at: existing.guest_created_at || user.created_at || new Date().toISOString(),
-      guest_last_seen_at: Boolean(user.is_anonymous)
-        ? new Date().toISOString()
-        : existing.guest_last_seen_at || null,
+      guest_created_at: user.created_at || new Date().toISOString(),
+      guest_last_seen_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
-    const { data: refreshed, error: updateError } = await supabase
+
+    const { data: created, error: insertError } = await supabase
       .from("profiles")
-      .update(patch)
-      .eq("id", user.id)
+      .insert(payload)
       .select("*")
-      .maybeSingle();
-    if (updateError) {
-      // The profile already exists; preserve it if an optional metadata refresh fails.
-      console.warn("HEXA profile refresh:", updateError.message);
-      return existing;
-    }
-    return refreshed || { ...existing, ...patch };
-  }
+      .single();
 
-  const requestedUsername = String(metadata.username || "")
-    .trim()
-    .replace(/^@/, "")
-    .toLowerCase();
-  let username = requestedUsername || makeUsername(user.email, fullName);
+    if (insertError) {
+      /*
+        A database trigger may already create the profile.
+        In that case, retry the lookup instead of breaking login.
+      */
 
-  const { data: sameUsername, error: usernameLookupError } = await supabase
-    .from("profiles")
-    .select("id")
-    .eq("username", username)
-    .maybeSingle();
-  if (usernameLookupError) throw usernameLookupError;
+      console.warn("HEXA profile creation:", insertError.message);
 
-  if (sameUsername && sameUsername.id !== user.id) {
-    username = `${username.slice(0, 19)}${Math.floor(10000 + Math.random() * 89999)}`;
-  }
-
-  const now = new Date().toISOString();
-  const payload = {
-    id: user.id,
-    email: user.email || null,
-    username,
-    full_name: fullName || username,
-    avatar_url: avatarUrl,
-    is_anonymous: Boolean(user.is_anonymous),
-    guest_created_at: user.created_at || now,
-    guest_last_seen_at: now,
-    updated_at: now,
-  };
-
-  const { data: created, error: insertError } = await supabase
-    .from("profiles")
-    .insert(payload)
-    .select("*")
-    .single();
-
-  if (insertError) {
-    // Another request or a database trigger may have inserted the profile first.
-    if (insertError.code === "23505") {
-      const { data: retry, error: retryError } = await supabase
+      const { data: retry } = await supabase
         .from("profiles")
         .select("*")
         .eq("id", user.id)
         .maybeSingle();
-      if (retryError) throw retryError;
-      if (retry) return retry;
+
+      return retry || null;
     }
-    throw insertError;
-  }
 
-  return created;
-}
-
-async function ensureHexaProfile(user) {
-  if (!user?.id) return null;
-
-  // Auth callbacks, sign-in handlers and the workspace can overlap. Share a
-  // single bootstrap request per user to prevent concurrent duplicate INSERTs.
-  const inFlight = HEXA_PROFILE_BOOTSTRAPS_IN_FLIGHT.get(user.id);
-  if (inFlight) return inFlight;
-
-  const task = (async () => {
-    const retryDelays = [0, 650, 1400];
-    for (let attempt = 0; attempt < retryDelays.length; attempt += 1) {
-      if (retryDelays[attempt]) await waitForHexaProfileRetry(retryDelays[attempt]);
-      try {
-        return await ensureHexaProfileAttempt(user);
-      } catch (error) {
-        if (attempt < retryDelays.length - 1 && isRetryableHexaProfileError(error)) {
-          console.warn(`HEXA profile bootstrap retry ${attempt + 1}:`, error?.message || error);
-          continue;
-        }
-        console.warn("HEXA profile bootstrap:", error?.message || error);
-        return null;
-      }
-    }
+    return created;
+  } catch (error) {
+    console.warn("HEXA profile bootstrap:", error);
     return null;
-  })();
-
-  HEXA_PROFILE_BOOTSTRAPS_IN_FLIGHT.set(user.id, task);
-  try {
-    return await task;
-  } finally {
-    if (HEXA_PROFILE_BOOTSTRAPS_IN_FLIGHT.get(user.id) === task) {
-      HEXA_PROFILE_BOOTSTRAPS_IN_FLIGHT.delete(user.id);
-    }
   }
 }
 
@@ -1077,159 +1034,37 @@ function HexachiWorldStyles() {
 }
 
 function AuthScreen() {
-  const [mode, setMode] = useState("signin");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [fullName, setFullName] = useState("");
-  const [username, setUsername] = useState("");
-  const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
   const [guestCaptchaToken, setGuestCaptchaToken] = useState("");
-  const [showGuestOption, setShowGuestOption] = useState(false);
 
   function clearMessages() {
     setError("");
-    setMessage("");
-  }
-
-  function switchMode(nextMode) {
-    setMode(nextMode);
-    clearMessages();
-  }
-
-  async function submit(event) {
-    event.preventDefault();
-    clearMessages();
-
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !password) {
-      setError("Enter your email address and password.");
-      return;
-    }
-
-    if (mode === "signup") {
-      if (!fullName.trim() || !username.trim()) {
-        setError("Enter your full name and choose a username.");
-        return;
-      }
-      if (password.length < 8) {
-        setError("Choose a password with at least 8 characters.");
-        return;
-      }
-    }
-
-    setBusy(true);
-    try {
-      if (mode === "signin") {
-        const { data, error: signInError } = await supabase.auth.signInWithPassword({
-          email: cleanEmail,
-          password,
-        });
-        if (signInError) throw signInError;
-        try { localStorage.removeItem(HEXA_EXPLICIT_SIGNOUT_KEY); } catch {}
-        if (data?.user) await ensureHexaProfile(data.user);
-      } else {
-        const cleanUsername = username.trim().replace(/^@/, "").toLowerCase();
-        if (!/^[a-z0-9_]{3,24}$/.test(cleanUsername)) {
-          throw new Error("Your username must be 3–24 characters and use only letters, numbers, or underscores.");
-        }
-
-        // Give immediate feedback when the profile policy allows username lookup.
-        // The database's unique constraint remains the final protection against duplicates.
-        try {
-          const { data: existingUsername, error: usernameCheckError } = await supabase
-            .from("profiles")
-            .select("id")
-            .eq("username", cleanUsername)
-            .maybeSingle();
-          if (!usernameCheckError && existingUsername) {
-            throw new Error("That username is already in use. Please choose another.");
-          }
-        } catch (usernameError) {
-          if (usernameError?.message?.includes("already in use")) throw usernameError;
-          // Do not block registration if profile lookup is restricted by RLS.
-        }
-
-        const { data, error: signUpError } = await supabase.auth.signUp({
-          email: cleanEmail,
-          password,
-          options: {
-            emailRedirectTo: getAuthRedirectUrl(),
-            data: {
-              full_name: fullName.trim(),
-              username: cleanUsername,
-            },
-          },
-        });
-        if (signUpError) throw signUpError;
-
-        try { localStorage.removeItem(HEXA_EXPLICIT_SIGNOUT_KEY); } catch {}
-
-        if (!data?.session) {
-          setMessage("Your account has been created. Check your email to confirm it, then sign in.");
-          setMode("signin");
-          setPassword("");
-        } else if (data?.user) {
-          // Create/refresh the standard HEXAchi profile without changing other app data.
-          await ensureHexaProfile(data.user);
-          const { error: profileUpdateError } = await supabase
-            .from("profiles")
-            .update({
-              email: cleanEmail,
-              full_name: fullName.trim(),
-              username: cleanUsername,
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", data.user.id);
-          if (profileUpdateError) {
-            console.warn("HEXAchi signup profile update:", profileUpdateError.message);
-          }
-        }
-      }
-    } catch (authError) {
-      setError(getAuthErrorMessage(authError) || "Authentication failed. Please try again.");
-    } finally {
-      setBusy(false);
-    }
   }
 
   async function handleOAuth(provider) {
     clearMessages();
     setBusy(true);
     try {
-      try { localStorage.removeItem(HEXA_EXPLICIT_SIGNOUT_KEY); } catch {}
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider,
-        options: { redirectTo: getAuthRedirectUrl() },
+        options: {
+          redirectTo: getAuthRedirectUrl(),
+        },
       });
       if (oauthError) throw oauthError;
-    } catch (oauthError) {
-      setError(getAuthErrorMessage(oauthError));
+    } catch (err) {
+      setError(getAuthErrorMessage(err));
       setBusy(false);
     }
   }
 
-  async function forgotPassword() {
-    clearMessages();
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail) {
-      setError("Enter your email address first.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const { error: resetError } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
-        redirectTo: getAuthRedirectUrl(),
-      });
-      if (resetError) throw resetError;
-      setMessage("Password reset instructions have been sent to your email, if an account exists for it.");
-    } catch (resetError) {
-      setError(getAuthErrorMessage(resetError) || "Could not send the password reset email.");
-    } finally {
-      setBusy(false);
-    }
+  async function handleGoogle() {
+    await handleOAuth("google");
+  }
+
+  async function handleGitHub() {
+    await handleOAuth("github");
   }
 
   async function handleContinueAsGuest() {
@@ -1245,136 +1080,127 @@ function AuthScreen() {
       const resolvedCaptchaToken = TURNSTILE_SITE_KEY
         ? getCurrentTurnstileToken(guestCaptchaToken)
         : "";
+
       if (TURNSTILE_SITE_KEY && !resolvedCaptchaToken) {
         throw new Error("Please complete the security check before continuing as a guest.");
       }
 
-      const { data, error: guestError } = await supabase.auth.signInAnonymously({
-        options: TURNSTILE_SITE_KEY ? { captchaToken: resolvedCaptchaToken } : undefined,
+      const { data, error } = await supabase.auth.signInAnonymously({
+        options: TURNSTILE_SITE_KEY
+          ? { captchaToken: resolvedCaptchaToken }
+          : undefined,
       });
-      if (guestError) throw guestError;
+
+      if (error) throw error;
       if (!data?.session) throw new Error("Unable to create a temporary HEXAchi profile.");
 
       try {
-        const widgetId = typeof window !== "undefined" ? window[HEXA_TURNSTILE_WIDGET_KEY] : null;
-        if (widgetId !== null && widgetId !== undefined && window.turnstile?.reset) {
+        const widgetId = typeof window !== "undefined"
+          ? window[HEXA_TURNSTILE_WIDGET_KEY]
+          : null;
+        if (
+          widgetId !== null &&
+          widgetId !== undefined &&
+          window.turnstile?.reset
+        ) {
           window.turnstile.reset(widgetId);
         }
       } catch {}
+
       try { localStorage.removeItem(HEXA_EXPLICIT_SIGNOUT_KEY); } catch {}
       await ensureHexaProfile(data.user);
-    } catch (guestError) {
-      setError(getAuthErrorMessage(guestError) || "Unable to start HEXAchi safely. Please try again.");
+    } catch (err) {
+      setError(getAuthErrorMessage(err));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="hexa-auth-page hexachi-auth-page" style={{ overflowY: "auto", alignItems: "stretch" }}>
+    <div className="hexa-auth-page hexachi-auth-page">
       <div className="hexa-auth-glow glow-one" />
       <div className="hexa-auth-glow glow-two" />
-      <div className="hexachi-auth-layout" style={{ margin: "auto" }}>
+      <div className="hexachi-auth-layout">
         <HexachiArrivalExperience />
-        <main className="hexa-auth-card social-auth-card hexachi-auth-card" aria-label="HEXAchi sign in and registration">
-          <div className="hexa-brand">
-            <div className="hexa-logo">H</div>
-            <div>
-              <strong>HEXAchi</strong>
-              <span>Communication, connected.</span>
-            </div>
+        <main className="hexa-auth-card social-auth-card hexachi-auth-card">
+        <div className="hexa-brand">
+          <div className="hexa-logo">H</div>
+          <div>
+            <strong>HEXAchi</strong>
+            <span>Communication, connected.</span>
           </div>
+        </div>
 
-          <div className="auth-heading">
-            <h1>{mode === "signin" ? "Welcome back." : "Create your account."}</h1>
-            <p>{mode === "signin" ? "Sign in to return to your people, moments and Kora." : "Join HEXAchi and keep your world connected."}</p>
+        <div className="auth-heading">
+          <h1>Welcome to HEXAchi</h1>
+          <p>Sign in or create your account with a trusted identity provider.</p>
+        </div>
+
+        {error && (
+          <div className="auth-alert auth-error">
+            <span>!</span>
+            {error}
           </div>
+        )}
 
-          <div className="hexachi-auth-tabs" role="tablist" aria-label="Authentication mode">
-            <button type="button" role="tab" aria-selected={mode === "signin"} className={mode === "signin" ? "active" : ""} onClick={() => switchMode("signin")}>Sign in</button>
-            <button type="button" role="tab" aria-selected={mode === "signup"} className={mode === "signup" ? "active" : ""} onClick={() => switchMode("signup")}>Sign up</button>
+        <div className="social-auth-stack">
+          <button
+            type="button"
+            className="google-auth-button"
+            onClick={handleGoogle}
+            disabled={busy}
+          >
+            <span className="google-icon">G</span>
+            {busy ? "Opening Google…" : "Continue with Google"}
+          </button>
+
+          <button
+            type="button"
+            className="github-auth-button"
+            onClick={handleGitHub}
+            disabled={busy}
+          >
+            <span className="github-icon">◖</span>
+            {busy ? "Opening GitHub…" : "Continue with GitHub"}
+          </button>
+        </div>
+
+        <div className="auth-divider">
+          <span>or</span>
+        </div>
+
+        <div className="hexa-guest-auth-card">
+          <strong>Try HEXAchi without creating an account first</strong>
+          <p>
+            Start with a secure temporary profile in this browser. Add an
+            identity later from Settings to keep access on another device.
+          </p>
+          <div className="hexa-captcha-wrap">
+            <HexaTurnstile
+              onToken={setGuestCaptchaToken}
+              disabled={busy}
+            />
           </div>
+          <button
+            type="button"
+            className="hero-secondary guest-auth-button"
+            onClick={handleContinueAsGuest}
+            disabled={
+              busy ||
+              (!!TURNSTILE_SITE_KEY && !guestCaptchaToken)
+            }
+          >
+            {busy ? "Opening HEXAchi…" : "Continue as guest"}
+          </button>
+          <a href="/privacy" className="privacy-link">Privacy Policy</a>
+        </div>
 
-          {error && <div className="auth-alert auth-error" role="alert"><span>!</span><div>{error}</div></div>}
-          {message && <div className="auth-alert auth-success" role="status"><span>✓</span><div>{message}</div></div>}
-
-          <form onSubmit={submit} className="hexachi-auth-form">
-            {mode === "signup" && <>
-              <label className="auth-field">
-                <span>FULL NAME</span>
-                <input type="text" autoComplete="name" value={fullName} onChange={(event) => setFullName(event.target.value)} placeholder="Your full name" maxLength={80} required />
-              </label>
-              <label className="auth-field">
-                <span>USERNAME</span>
-                <div className="hexachi-auth-input-wrap"><span aria-hidden="true">@</span><input type="text" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value.replace(/\s/g, "").replace(/^@/, ""))} placeholder="choose-a-username" maxLength={24} minLength={3} required /></div>
-                <small className="hexachi-auth-hint">3–24 characters · letters, numbers and underscores</small>
-              </label>
-            </>}
-
-            <label className="auth-field">
-              <span>EMAIL ADDRESS</span>
-              <input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" required />
-            </label>
-
-            <label className="auth-field">
-              <span className="hexachi-auth-label-row"><span>PASSWORD</span>{mode === "signin" && <button type="button" className="text-button" onClick={forgotPassword} disabled={busy}>Forgot password?</button>}</span>
-              <input type="password" autoComplete={mode === "signin" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} placeholder={mode === "signup" ? "At least 8 characters" : "Enter your password"} minLength={mode === "signup" ? 8 : undefined} required />
-            </label>
-
-            {mode === "signin" && <label className="hexachi-auth-remember"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} /> <span>Remember me</span></label>}
-
-            <button className="hexachi-auth-primary" type="submit" disabled={busy}>
-              {busy ? "Please wait…" : mode === "signin" ? "Sign in to HEXAchi" : "Create my account"}
-              <span aria-hidden="true">→</span>
-            </button>
-          </form>
-
-          <div className="auth-divider"><span>OR CONTINUE WITH</span></div>
-          <div className="hexachi-auth-socials">
-            <button type="button" onClick={() => handleOAuth("google")} disabled={busy}><span className="google-icon">G</span>Google</button>
-            <button type="button" onClick={() => handleOAuth("github")} disabled={busy}><span aria-hidden="true">◈</span>GitHub</button>
-          </div>
-
-          <div className="auth-switch">
-            {mode === "signin" ? "New to HEXAchi?" : "Already have an account?"}
-            <button type="button" onClick={() => switchMode(mode === "signin" ? "signup" : "signin")}>
-              {mode === "signin" ? "Create an account" : "Sign in instead"}
-            </button>
-          </div>
-
-          <div className="hexachi-guest-switch">
-            <button type="button" onClick={() => { setShowGuestOption((open) => !open); clearMessages(); }} aria-expanded={showGuestOption}>
-              {showGuestOption ? "Hide guest access" : "Try HEXAchi as a guest"}
-            </button>
-          </div>
-
-          {showGuestOption && <section className="hexachi-guest-panel">
-            <p>Explore with a temporary profile in this browser. You can add an identity later from Settings.</p>
-            <div className="hexa-captcha-wrap"><HexaTurnstile onToken={setGuestCaptchaToken} disabled={busy} /></div>
-            <button type="button" className="hexachi-auth-primary" onClick={handleContinueAsGuest} disabled={busy || (!!TURNSTILE_SITE_KEY && !guestCaptchaToken)}>
-              {busy ? "Opening HEXAchi…" : "Continue as guest"}<span aria-hidden="true">→</span>
-            </button>
-          </section>}
-
-          <p className="auth-footer">By continuing, you agree to use HEXAchi respectfully. <a href="/privacy" className="privacy-link">Privacy Policy</a></p>
+        <p className="auth-footer">
+          HEXAchi does not require your GPS location or device ID just to start
+          a temporary profile.
+        </p>
         </main>
       </div>
-      <style>{`
-        .hexachi-auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:5px;margin:-4px 0 22px;border:1px solid rgba(255,255,255,.09);border-radius:15px;background:rgba(255,255,255,.025)}
-        .hexachi-auth-tabs button{min-height:42px;border:1px solid transparent;border-radius:11px;background:transparent;color:#929daf;font-weight:750;transition:background .18s ease,color .18s ease,border-color .18s ease}
-        .hexachi-auth-tabs button.active{color:#fff;background:linear-gradient(110deg,rgba(132,95,255,.24),rgba(0,213,230,.08));border-color:rgba(148,118,255,.28);box-shadow:inset 0 1px rgba(255,255,255,.05)}
-        .hexachi-auth-form .auth-field{margin-bottom:15px}.hexachi-auth-form .auth-field input{display:block;width:100%;height:48px;padding:0 14px;border:1px solid rgba(255,255,255,.10);border-radius:12px;background:rgba(255,255,255,.035);color:#f4f6ff;outline:none;transition:border-color .18s ease,box-shadow .18s ease}
-        .hexachi-auth-form .auth-field input:focus{border-color:rgba(143,112,255,.65);box-shadow:0 0 0 3px rgba(143,112,255,.11)}
-        .hexachi-auth-form .auth-field input::placeholder{color:#707a8d}.hexachi-auth-form .auth-field .hexachi-auth-label-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
-        .hexachi-auth-input-wrap{position:relative}.hexachi-auth-input-wrap>span{position:absolute;left:14px;top:50%;transform:translateY(-50%);margin:0;color:#a99bff;font-weight:800}.hexachi-auth-input-wrap input{padding-left:34px!important}
-        .hexachi-auth-hint{display:block;margin-top:6px;color:#778196;font-size:10px;line-height:1.4}
-        .hexachi-auth-remember{display:flex;align-items:center;gap:9px;margin:0 0 17px;color:#aab2c1;font-size:12px}.hexachi-auth-remember input{accent-color:#8b6dff;width:15px;height:15px}
-        .hexachi-auth-primary{display:flex;align-items:center;justify-content:center;gap:11px;width:100%;min-height:50px;padding:12px 16px;border:1px solid rgba(180,160,255,.28);border-radius:14px;color:#fff;font-weight:850;letter-spacing:.01em;background:linear-gradient(105deg,#7554ed,#6248d8 54%,#386fba);box-shadow:0 12px 32px rgba(97,76,224,.24),inset 0 1px rgba(255,255,255,.18);transition:transform .18s ease,box-shadow .18s ease,filter .18s ease}
-        .hexachi-auth-primary:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 16px 36px rgba(97,76,224,.32),inset 0 1px rgba(255,255,255,.18);filter:brightness(1.06)}.hexachi-auth-primary:disabled{opacity:.62;cursor:not-allowed}
-        .hexachi-auth-socials{display:grid;grid-template-columns:1fr 1fr;gap:10px}.hexachi-auth-socials button{display:flex;align-items:center;justify-content:center;gap:9px;min-height:44px;border:1px solid rgba(255,255,255,.10);border-radius:12px;background:rgba(255,255,255,.035);color:#e8ebf5;font-weight:700}.hexachi-auth-socials button:hover:not(:disabled){background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.17)}.hexachi-auth-socials .google-icon{font-size:17px;font-weight:900;color:#fff}
-        .hexachi-guest-switch{text-align:center;margin-top:17px}.hexachi-guest-switch button{border:0;background:transparent;color:#9c8bff;font-size:12px;font-weight:750;padding:4px}.hexachi-guest-panel{margin-top:13px;padding:15px;border:1px solid rgba(255,255,255,.09);border-radius:16px;background:rgba(255,255,255,.025)}.hexachi-guest-panel p{margin:0 0 12px;color:#9da7b8;font-size:12px;line-height:1.6}.hexachi-guest-panel .hexa-captcha-wrap{display:flex;justify-content:center;max-width:100%;overflow:hidden;margin:10px 0}.hexachi-auth-page .auth-footer{line-height:1.6}.hexachi-auth-page .auth-footer a{color:#9d8cff;text-decoration:none}.hexachi-auth-page .auth-footer a:hover{text-decoration:underline}
-        @media(max-width:640px){.hexachi-auth-page{overflow-y:auto!important}.hexachi-auth-layout{grid-template-columns:1fr}.hexachi-auth-card{min-height:auto!important}.hexachi-auth-page .auth-heading h1{font-size:25px}.hexachi-auth-page .auth-footer{margin-top:18px}}
-      `}</style>
     </div>
   );
 }
@@ -2154,32 +1980,27 @@ async function executeKoraFrontendAction({ profile, text }) {
   return { handled: false };
 }
 
-async function askKora({ profile, messages = [], prompt = "", webSearch = false } = {}) {
-  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+async function askKora({ profile, messages = [], prompt = "" } = {}) {
+  const { data: sessionData } = await supabase.auth.getSession();
   const accessToken = sessionData?.session?.access_token;
-  if (sessionError || !accessToken) throw new Error("Kora session expired. Please sign in again.");
+  if (!accessToken) throw new Error("Kora session expired. Please sign in again.");
 
   const payloadMessages = messages.length ? messages : [{ role: "user", content: prompt }];
   const response = await fetch("/api/kora", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
     body: JSON.stringify({
       profile: profile ? { id: profile.id, username: profile.username, full_name: profile.full_name } : undefined,
       messages: payloadMessages,
-      webSearch: Boolean(webSearch),
+      input: prompt,
     }),
   });
+
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    if (response.status === 429) {
-      const retryAfter = response.headers.get("Retry-After");
-      const waitHint = retryAfter && /^\d+$/.test(retryAfter)
-        ? ` Please try again in about ${retryAfter} seconds.`
-        : " Please wait a little before trying again.";
-      throw new Error((data?.error || data?.message || "Kora has reached its current request limit.") + waitHint);
-    }
-    throw new Error(data?.error || data?.message || `Kora request failed (${response.status})`);
-  }
+  if (!response.ok) throw new Error(data?.error || data?.message || `Kora request failed (${response.status})`);
   return String(data?.reply ?? data?.output ?? data?.message ?? data?.text ?? data?.content ?? "").trim();
 }
 
@@ -7405,47 +7226,23 @@ function StatusPage({ profile }) {
 }
 
 function KoraPage({ profile }) {
-  const historyKey = `hexachi-kora-history-v2:${profile?.id || "guest"}`;
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const [voiceSupported, setVoiceSupported] = useState(false);
-  const [webSearch, setWebSearch] = useState(false);
-  const [imageAttachment, setImageAttachment] = useState(null);
-  const [historyReady, setHistoryReady] = useState(false);
-  const [statusMessage, setStatusMessage] = useState("");
   const recognitionRef = useRef(null);
-  const fileInputRef = useRef(null);
-  const messagesEndRef = useRef(null);
-
-  useEffect(() => {
-    setHistoryReady(false);
-    try {
-      const saved = localStorage.getItem(historyKey);
-      const parsed = saved ? JSON.parse(saved) : [];
-      setMessages(Array.isArray(parsed) ? parsed.slice(-80) : []);
-    } catch { setMessages([]); }
-    setHistoryReady(true);
-  }, [historyKey]);
-
-  useEffect(() => {
-    if (!historyReady) return;
-    try { localStorage.setItem(historyKey, JSON.stringify(messages.slice(-80).map(({ image, ...message }) => message))); } catch {}
-  }, [historyKey, historyReady, messages]);
-
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView?.({ behavior: "smooth", block: "end" });
-  }, [messages, busy]);
 
   useEffect(() => {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) return;
     setVoiceSupported(true);
+
     const recognition = new Recognition();
     recognition.lang = document.documentElement.lang || "en-US";
     recognition.continuous = false;
     recognition.interimResults = true;
+
     recognition.onstart = () => setListening(true);
     recognition.onend = () => setListening(false);
     recognition.onerror = () => setListening(false);
@@ -7453,135 +7250,135 @@ function KoraPage({ profile }) {
       let finalText = "";
       let interimText = "";
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        const spokenText = event.results[i][0]?.transcript || "";
-        if (event.results[i].isFinal) finalText += spokenText;
-        else interimText += spokenText;
+        const text = event.results[i][0]?.transcript || "";
+        if (event.results[i].isFinal) finalText += text;
+        else interimText += text;
       }
       setInput((finalText || interimText || "").trim());
+      if (finalText.trim()) {
+        window.setTimeout(() => {
+          const spoken = finalText.trim();
+          if (!spoken) return;
+          setInput(spoken);
+        }, 0);
+      }
     };
+
     recognitionRef.current = recognition;
-    return () => { try { recognition.stop(); } catch {} recognitionRef.current = null; };
+    return () => {
+      try { recognition.stop(); } catch {}
+      recognitionRef.current = null;
+    };
   }, []);
 
   function toggleVoice() {
     if (!recognitionRef.current) return;
-    if (listening) { try { recognitionRef.current.stop(); } catch {} return; }
-    try { recognitionRef.current.lang = document.documentElement.lang || "en-US"; recognitionRef.current.start(); } catch {}
-  }
-
-  function handleImageSelect(event) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    if (!/^image\/(png|jpeg|webp|gif)$/i.test(file.type)) {
-      setStatusMessage("Choose a PNG, JPG, WEBP or GIF image.");
+    if (listening) {
+      try { recognitionRef.current.stop(); } catch {}
       return;
     }
-    if (file.size > 3 * 1024 * 1024) {
-      setStatusMessage("For a reliable upload, choose an image under 3 MB.");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setImageAttachment({ name: file.name, dataUrl: String(reader.result || ""), type: file.type });
-      setStatusMessage("");
-    };
-    reader.onerror = () => setStatusMessage("Could not read that image. Please try another file.");
-    reader.readAsDataURL(file);
-  }
-
-  function startNewChat() {
-    if (busy) return;
-    setMessages([]);
-    setInput("");
-    setImageAttachment(null);
-    setStatusMessage("New Kora conversation started.");
+    try {
+      recognitionRef.current.lang = document.documentElement.lang || "en-US";
+      recognitionRef.current.start();
+    } catch {}
   }
 
   async function send(textOverride = "") {
     const text = String(textOverride || input).trim();
-    if ((!text && !imageAttachment) || busy) return;
-    const attachment = imageAttachment;
-    const visibleContent = text || (attachment ? `Please examine this image: ${attachment.name}` : "");
-    const userMessage = {
-      id: `u-${Date.now()}`,
-      role: "user",
-      content: visibleContent,
-      ...(attachment ? { image: attachment.dataUrl, imageName: attachment.name } : {}),
-    };
-    const nextMessages = [...messages, userMessage];
-    setMessages(nextMessages);
+    if (!text || busy) return;
+
     setInput("");
-    setImageAttachment(null);
-    setStatusMessage("");
+    setMessages(current => [
+      ...current,
+      {
+        id: `u-${Date.now()}`,
+        role: "user",
+        content: text
+      }
+    ]);
     setBusy(true);
 
     try {
       let reply;
-      const actionResult = attachment ? { handled: false } : await executeKoraFrontendAction({ profile, text });
+      const actionResult = await executeKoraFrontendAction({ profile, text });
       if (actionResult.handled) {
         reply = actionResult.reply;
       } else {
-        const apiMessages = nextMessages.slice(-24).map((message) => ({
-          role: message.role === "kora" || message.role === "assistant" ? "assistant" : "user",
-          content: message.image && message.id === userMessage.id
-            ? [
-                { type: "input_text", text: message.content || "Please describe this image." },
-                { type: "input_image", image_url: message.image },
-              ]
-            : message.content,
-        }));
-        reply = await askKora({ profile, messages: apiMessages, webSearch });
+        // Use the authenticated Kora client so the Supabase access token
+        // is sent to /api/kora. The server can then verify the signed-in user.
+          reply = await askKora({
+          profile,
+          messages: [
+            ...messages,
+            { role: "user", content: text }
+          ]
+        });
       }
-      setMessages(current => [...current, { id: `k-${Date.now()}`, role: "kora", content: String(reply || "Kora could not produce a response.") }]);
+
+      setMessages(current => [
+        ...current,
+        {
+          id: `k-${Date.now()}`,
+          role: "kora",
+          content: String(reply)
+        }
+      ]);
     } catch (error) {
       console.error("HEXA Kora request:", error);
-      setMessages(current => [...current, {
-        id: `k-error-${Date.now()}`,
-        role: "kora",
-        content: error?.message?.includes("401") || error?.message?.toLowerCase?.().includes("unauthorized")
-          ? "Kora could not verify your HEXAchi session. Refresh HEXAchi and sign in again."
-          : error?.message || "Kora is temporarily unavailable. Please try again.",
-      }]);
-    } finally { setBusy(false); }
+
+      setMessages(current => [
+        ...current,
+        {
+          id: `k-error-${Date.now()}`,
+          role: "kora",
+          content:
+            error?.message?.includes("401") ||
+            error?.message?.toLowerCase?.().includes("unauthorized")
+              ? "Kora could not verify your HEXA session. Please refresh HEXA and try again."
+              : error?.message ||
+                "Kora is temporarily unavailable. Please try again."
+        }
+      ]);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
     <section className="workspace-page">
       <div className="page-heading kora-heading">
-        <div className="page-heading-icon kora-brand-icon">✦</div>
-        <div><h1>Kora AI</h1><p>Your assistant for questions, learning, writing, images and research.</p><span className="kora-powered-pill"><i/> Powered by Kora</span></div>
-        <button type="button" className="hero-secondary kora-new-chat" onClick={startNewChat} disabled={busy}>＋ New chat</button>
+        <div className="page-heading-icon">✦</div>
+        <div><h1>Kora</h1><p>Your voice-first HEXA assistant.</p></div>
       </div>
       <div className="kora-page-card">
         <div className="kora-voice-hero">
           <div className={`kora-orb ${listening ? "listening" : ""}`}>✦</div>
-          <div><strong>{listening ? "Kora is listening…" : "What can we work on?"}</strong><span>{voiceSupported ? "Type, speak, or attach an image. Your conversation is saved on this device." : "Type a question or attach an image. Your conversation is saved on this device."}</span></div>
-          <button type="button" className={`kora-hero-mic ${listening ? "active" : ""}`} onClick={toggleVoice} disabled={!voiceSupported || busy} aria-label={listening ? "Stop listening" : "Talk to Kora"}>🎙</button>
+          <div>
+            <strong>{listening ? "Kora is listening…" : "Talk to Kora"}</strong>
+            <span>{voiceSupported ? "Press the microphone and speak naturally." : "Voice input is unavailable in this browser."}</span>
+          </div>
+          <button type="button" className={`kora-hero-mic ${listening ? "active" : ""}`} onClick={toggleVoice} disabled={!voiceSupported} aria-label={listening ? "Stop listening" : "Talk to Kora"}>🎙</button>
         </div>
         <div className="kora-voice-prompts">
-          {["Explain this simply", "Help me build HEXAchi", "Teach me step by step", "Research this topic"].map((prompt) => <button key={prompt} type="button" onClick={() => { setInput(prompt); setStatusMessage(""); }}>{prompt}</button>)}
+          {["Kora, call my son", "Kora, tell me what this message means", "Kora, translate this into Yoruba"].map((prompt) => (
+            <button key={prompt} type="button" onClick={() => { setInput(prompt); if (voiceSupported) toggleVoice(); }}>{prompt}</button>
+          ))}
         </div>
-        <div className="kora-page-messages" aria-live="polite">
-          {!messages.length && <div className="kora-empty"><div>✦</div><h2>Welcome to Kora AI</h2><p>Ask a question, plan a project, learn a new skill, write code, or attach an image for help understanding it. Turn on web research when you need current information and source links.</p><div className="kora-capabilities"><span>✧ Answers & explanations</span><span>⌕ Web research</span><span>▧ Image understanding</span><span>♧ Voice input</span></div></div>}
-          {messages.map(item => <div key={item.id} className={`kora-message ${item.role}`}>
-            <span>{item.role === "kora" ? "✦ Kora" : "You"}</span>
-            <div className="kora-message-body">{item.image && <div className="kora-attached-image"><img src={item.image} alt={item.imageName || "Image attached to Kora"}/><small>{item.imageName || "Attached image"}</small></div>}<p>{item.content}</p></div>
-          </div>)}
-          {busy && <div className="kora-message kora"><span>✦ Kora</span><p>{webSearch ? "Researching and thinking…" : "Thinking…"}</p></div>}
-          <div ref={messagesEndRef}/>
+        <div className="kora-page-messages">
+          {!messages.length && <div className="kora-empty"><div>✦</div><h2>Just say what you need</h2><p>Speak a request, ask what a message means, translate something, find a setting, or tell Kora what you want to do in HEXA.</p></div>}
+          {messages.map(item => (
+            <div key={item.id} className={`kora-message ${item.role}`}>
+              <span>{item.role === "kora" ? "✦" : "You"}</span>
+              <p>{item.content}</p>
+            </div>
+          ))}
+          {busy && <div className="kora-message kora"><span>✦</span><p>Kora is thinking…</p></div>}
         </div>
-        {statusMessage && <div className="kora-status-message" role="status">{statusMessage}</div>}
-        {imageAttachment && <div className="kora-attachment-preview"><img src={imageAttachment.dataUrl} alt="Image ready to send"/><div><strong>{imageAttachment.name}</strong><small>Ready for Kora to analyze</small></div><button type="button" onClick={() => setImageAttachment(null)} aria-label="Remove image">×</button></div>}
-        <form className="kora-composer kora-composer-enhanced" onSubmit={e => { e.preventDefault(); send(); }}>
-          <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={handleImageSelect}/>
-          <button type="button" className="kora-tool-btn" onClick={() => fileInputRef.current?.click()} disabled={busy} aria-label="Attach image" title="Attach an image">＋</button>
+        <form className="kora-composer" onSubmit={e => { e.preventDefault(); send(); }}>
           <button type="button" className={`kora-mic-btn ${listening ? "active" : ""}`} onClick={toggleVoice} disabled={!voiceSupported || busy} aria-label={listening ? "Stop voice input" : "Start voice input"}>🎙</button>
-          <input value={input} onChange={e => setInput(e.target.value)} placeholder={imageAttachment ? "Ask Kora about this image…" : "Ask Kora anything…"} aria-label="Message Kora" />
-          <button type="button" className={`kora-web-search ${webSearch ? "enabled" : ""}`} onClick={() => setWebSearch(value => !value)} aria-pressed={webSearch} title="Use live web research">⌕ <span>Web</span></button>
-          <button className="hero-primary" type="submit" disabled={busy || (!input.trim() && !imageAttachment)}>Send</button>
+          <input value={input} onChange={e => setInput(e.target.value)} placeholder="Say it or type it…" />
+          <button className="hero-primary" type="submit" disabled={busy || !input.trim()}>Send</button>
         </form>
-        <div className="kora-footer-note"><span className="kora-footer-brand">✦ Powered by Kora</span><span>Kora can make mistakes. Verify important information. Web research may return external source references.</span></div>
       </div>
     </section>
   );
@@ -7689,6 +7486,7 @@ function CallsPage({ profile }) {
 function WebRTCCall({ profile, call, type, peer, onEnd }) {
   const localVideo = useRef(null);
   const remoteVideo = useRef(null);
+  const remoteAudio = useRef(null);
   const pcRef = useRef(null);
   const channelRef = useRef(null);
   const [connected, setConnected] = useState(false);
@@ -7748,7 +7546,15 @@ function WebRTCCall({ profile, call, type, peer, onEnd }) {
         if (localVideo.current) localVideo.current.srcObject = stream;
         stream.getTracks().forEach((track) => pc.addTrack(track, stream));
         pc.ontrack = (event) => {
-          if (remoteVideo.current && event.streams[0]) remoteVideo.current.srcObject = event.streams[0];
+          const remoteStream = event.streams?.[0];
+          if (!remoteStream) return;
+          if (type === "video" && remoteVideo.current) {
+            remoteVideo.current.srcObject = remoteStream;
+            remoteVideo.current.play?.().catch(() => {});
+          } else if (remoteAudio.current) {
+            remoteAudio.current.srcObject = remoteStream;
+            remoteAudio.current.play?.().catch(() => {});
+          }
         };
         pc.onicecandidate = (event) => {
           if (event.candidate) insertSignal("ice", event.candidate.toJSON());
@@ -7829,10 +7635,13 @@ function WebRTCCall({ profile, call, type, peer, onEnd }) {
             <video ref={localVideo} autoPlay muted playsInline className="call-local-video" />
           </div>
         ) : (
+          <>
+          <audio ref={remoteAudio} autoPlay playsInline />
           <div className="call-audio-stage">
             <div className="call-avatar"><Avatar src={peer?.avatar_url} name={displayName} size={82} /></div>
             <p>{error || (connected ? "Connected" : "Calling…")}</p>
           </div>
+          </>
         )}
         {error && <p className="call-error">{error}</p>}
         <div className="call-controls"><button className="danger-button" onClick={end}>End call</button></div>
@@ -7848,43 +7657,82 @@ function WebRTCCallLauncher({ profile, target, onClose }) {
   useEffect(() => {
     let mounted = true;
     (async () => {
-      const conversation = target?.conversation;
-      const user = conversation?.user_a === profile.id
-        ? conversation?.user_b
-        : conversation?.user_a;
-      if (!conversation?.id || !user) {
-        setError("This conversation does not have a direct call target.");
-        return;
-      }
+      try {
+        const conversation = target?.conversation;
+        // ChatPage passes a display object: use its real DB ID and peer ID.
+        const conversationId =
+          conversation?.realConversationId ||
+          conversation?.conversation_id ||
+          conversation?.id;
+        const candidateUserId =
+          conversation?.otherUserId ||
+          conversation?.peer_id ||
+          conversation?.other_user_id ||
+          (String(conversation?.user_a || "") === String(profile?.id)
+            ? conversation?.user_b
+            : conversation?.user_a);
+        const peerId =
+          candidateUserId && String(candidateUserId) !== String(profile?.id)
+            ? candidateUserId
+            : null;
 
-      const { data, error: callError } = await supabase.rpc("hexa_create_call", {
-        p_conversation_id: conversation.id,
-        p_callee_id: user,
-        p_type: target.type,
-        p_external: false,
-      });
-      if (!mounted) return;
-      if (callError) {
-        setError(callError.message);
-        return;
-      }
+        if (!conversationId || !peerId || !profile?.id) {
+          throw new Error("Open a direct chat with a HEXA user before starting a 1-to-1 call. Group and system chats cannot use this call action.");
+        }
 
-      const { data: peer } = await supabase.from("profiles")
-        .select("id,username,full_name,avatar_url")
-        .eq("id", user)
-        .maybeSingle();
-      if (mounted) setCall({ data, peer: peer || { id: user, full_name: "HEXA User" } });
+        const { data, error: callError } = await supabase.rpc("hexa_create_call", {
+          p_conversation_id: conversationId,
+          p_callee_id: peerId,
+          p_type: target?.type === "video" ? "video" : "voice",
+          p_external: false,
+        });
+        if (callError) throw callError;
+        const createdCall = Array.isArray(data) ? data[0] : data;
+        if (!createdCall?.id) {
+          throw new Error("HEXA could not create the call session. Check the hexa_create_call database function.");
+        }
+
+        const { data: peer, error: peerError } = await supabase
+          .from("profiles")
+          .select("id,username,full_name,avatar_url")
+          .eq("id", peerId)
+          .maybeSingle();
+        if (peerError) console.warn("HEXA call contact lookup:", peerError.message);
+        if (mounted) setCall({
+          data: createdCall,
+          peer: peer || { id: peerId, full_name: "HEXA User" },
+        });
+      } catch (e) {
+        console.error("HEXA call launch:", e);
+        if (mounted) setError(e?.message || "Unable to start this call.");
+      }
     })();
     return () => { mounted = false; };
-  }, [profile?.id, target?.conversation?.id, target?.type]);
+  }, [profile?.id, target?.conversation, target?.type]);
 
   if (error) {
-    return <div className="story-viewer"><div className="coming-card"><h2>Call unavailable</h2><p>{error}</p><button onClick={onClose}>Close</button></div></div>;
+    return <div className="story-viewer"><div className="coming-card">
+      <h2>Call unavailable</h2><p>{error}</p>
+      <button type="button" onClick={onClose}>Close</button>
+    </div></div>;
   }
+
   return call ? (
-    <WebRTCCall profile={profile} call={{ ...call.data, callee_id: call.peer.id }} type={target.type} peer={call.peer} onEnd={onClose} />
+    <WebRTCCall
+      profile={profile}
+      call={{
+        ...call.data,
+        caller_id: call.data.caller_id || profile.id,
+        callee_id: call.peer.id,
+      }}
+      type={target.type}
+      peer={call.peer}
+      onEnd={onClose}
+    />
   ) : (
-    <div className="story-viewer"><div className="coming-card"><h2>Starting call…</h2><p>Waiting for the other HEXA user to answer.</p></div></div>
+    <div className="story-viewer"><div className="coming-card">
+      <h2>Starting call…</h2><p>Preparing your microphone and connection.</p>
+    </div></div>
   );
 }
 
@@ -7901,11 +7749,7 @@ function IncomingCallWatcher({ profile }) {
         .eq("status", "ringing")
         .order("created_at", { ascending: false })
         .limit(1);
-      if (error) {
-        console.warn("HEXA incoming-call check:", error.message);
-        return;
-      }
-      if (ringing?.[0] && active) {
+      if (!error && ringing?.[0] && active) {
         const call = ringing[0];
         const { data: peer } = await supabase
           .from("profiles")
@@ -8622,6 +8466,57 @@ function HexachiEntryOverlay({ onDone }) {
   );
 }
 
+function HEXAchiSubscriptionsPage({ profile }) {
+  const [currency,setCurrency]=useState("usd");
+  const [interval,setInterval]=useState("month");
+  const [subscription,setSubscription]=useState(null);
+  const [loading,setLoading]=useState(true);
+  const [busy,setBusy]=useState("");
+  const [error,setError]=useState("");
+  const plans=[
+    {id:"free",name:"Free",monthly:0,yearly:0,description:"The essentials to stay connected",features:["Personal and group messaging","Voice and video calls","Moments, channels and communities","Basic HEXAchi features"]},
+    {id:"plus",name:"Plus",monthly:9.99,yearly:99.90,description:"More room to express yourself",features:["Everything in Free","Ad-free experience","Premium themes and customization","Expanded storage and Orby allowance"]},
+    {id:"pro",name:"Pro",monthly:24.99,yearly:249.90,description:"Tools for creators and professionals",features:["Everything in Plus","Advanced Orby tools","More storage and productivity tools","Advanced group and collaboration controls"]},
+    {id:"ultra",name:"Ultra",monthly:49.99,yearly:499.90,description:"The complete premium experience",features:["Everything in Pro","Highest Orby allowance","Maximum available storage","Priority support and premium tools"]}
+  ];
+  const money=(n)=>currency==="usd"?`$${n.toFixed(2)}`:"NGN pricing at checkout";
+  async function refresh(){
+    if(!profile?.id)return;
+    setLoading(true);setError("");
+    const {data,error}=await supabase.from("hexa_subscriptions").select("plan,status,billing_interval,currency,current_period_end,cancel_at_period_end,stripe_customer_id").eq("user_id",profile.id).maybeSingle();
+    if(error && !/does not exist|schema cache/i.test(error.message||""))setError(error.message);
+    setSubscription(data||null);setLoading(false);
+  }
+  useEffect(()=>{refresh()},[profile?.id]);
+  async function checkout(plan){
+    if(plan==="free")return;
+    setBusy(plan);setError("");
+    try{const {data,error}=await supabase.functions.invoke("create-subscription-checkout",{body:{plan,interval,currency}});if(error)throw error;if(!data?.url)throw new Error(data?.error||"Stripe did not return a checkout link.");window.location.assign(data.url)}
+    catch(e){setError(e?.message||"Unable to start subscription checkout.");setBusy("")}
+  }
+  async function manage(){setBusy("portal");setError("");try{const {data,error}=await supabase.functions.invoke("create-billing-portal",{body:{}});if(error)throw error;if(!data?.url)throw new Error(data?.error||"Billing portal unavailable.");window.location.assign(data.url)}catch(e){setError(e?.message||"Unable to open billing management.");setBusy("")}}
+  return <section className="workspace-page">
+    <div className="page-heading"><div className="page-heading-icon">✧</div><div><h1>HEXAchi Subscriptions</h1><p>Choose the experience that works for you. Your chats and existing features remain yours.</p></div></div>
+    <div className="settings-card" style={{display:"flex",gap:14,alignItems:"center",flexWrap:"wrap",justifyContent:"space-between"}}>
+      <div><strong>Your current plan</strong><p style={{margin:"5px 0 0",color:"var(--hexa-muted)"}}>{loading?"Checking subscription…":subscription?.status&&["active","trialing"].includes(subscription.status)?`${(subscription.plan||"free").toUpperCase()} · ${subscription.status}`:"FREE · No paid subscription"}{subscription?.current_period_end?` · Renews/ends ${new Date(subscription.current_period_end).toLocaleDateString()}`:""}</p></div>
+      <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button className="hero-secondary" onClick={refresh}>Refresh</button>{subscription?.stripe_customer_id!==null&&subscription?.plan&&subscription.plan!=="free"&&<button className="hero-secondary" onClick={manage} disabled={!!busy}>{busy==="portal"?"Opening…":"Manage billing"}</button>}</div>
+    </div>
+    <div className="settings-card" style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:14,flexWrap:"wrap",marginTop:14}}>
+      <div><strong>Billing preferences</strong><p style={{margin:"4px 0 0",color:"var(--hexa-muted)"}}>Choose how Stripe should bill your subscription.</p></div>
+      <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><select className="modal-input" value={currency} onChange={e=>setCurrency(e.target.value)} aria-label="Currency"><option value="usd">USD ($)</option><option value="ngn">NGN (₦)</option></select><select className="modal-input" value={interval} onChange={e=>setInterval(e.target.value)} aria-label="Billing interval"><option value="month">Monthly</option><option value="year">Yearly</option></select></div>
+    </div>
+    {error&&<div className="settings-card" role="alert" style={{marginTop:12,borderColor:"#d97757",color:"var(--hexa-text)"}}>{error}</div>}
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,230px),1fr))",gap:14,marginTop:16}}>
+      {plans.map(plan=><article className="settings-card" key={plan.id} style={{display:"flex",flexDirection:"column",gap:12,minHeight:330,border:plan.id==="pro"?"1px solid var(--hexa-accent)":undefined}}>
+        <div><div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center"}}><strong style={{fontSize:18}}>{plan.name}</strong>{plan.id==="pro"&&<span style={{fontSize:10,fontWeight:800,color:"var(--hexa-accent)"}}>POPULAR</span>}</div><p style={{fontSize:11,color:"var(--hexa-muted)",margin:"5px 0"}}>{plan.description}</p><div style={{fontSize:25,fontWeight:900,marginTop:12}}>{plan.id==="free"?"Free":currency==="usd"?money(interval==="month"?plan.monthly:plan.yearly):"₦ NGN"}<span style={{fontSize:11,fontWeight:500,color:"var(--hexa-muted)"}}>{plan.id==="free"?"":" / "+(interval==="month"?"month":"year")}</span></div>{currency==="ngn"&&plan.id!=="free"&&<small style={{color:"var(--hexa-muted)"}}>NGN amount is set by your Stripe NGN Price configuration.</small>}</div>
+        <ul style={{paddingLeft:18,margin:0,display:"grid",gap:7,fontSize:11,color:"var(--hexa-muted)"}}>{plan.features.map(f=><li key={f}>{f}</li>)}</ul>
+        <div style={{marginTop:"auto"}}><button className="hero-primary" style={{width:"100%"}} disabled={!!busy||plan.id==="free"||subscription?.plan===plan.id&&subscription?.status==="active"} onClick={()=>subscription?.status&&["active","trialing","past_due"].includes(subscription.status)?manage():checkout(plan.id)}>{busy===plan.id?"Connecting to Stripe…":plan.id==="free"?"Included":subscription?.plan===plan.id&&subscription?.status==="active"?"Current plan":subscription?.status&&["active","trialing","past_due"].includes(subscription.status)?"Manage plan":"Subscribe"}</button></div>
+      </article>)}
+    </div>
+    <p style={{fontSize:11,color:"var(--hexa-muted)",marginTop:14,lineHeight:1.6}}>Paid features are activated only after Stripe confirms payment through the signed webhook. Monthly and yearly prices are configured in Stripe. NGN requires separate NGN recurring Price IDs; USD and NGN prices are not guessed or converted in the browser.</p>
+  </section>;
+}
+
 function AuthenticatedHEXA({ session, onSignOut }) {
   const [showHexachiEntry, setShowHexachiEntry] = useState(() => {
     try { return sessionStorage.getItem("hexachi-entry-v1") !== "1"; } catch { return true; }
@@ -8669,6 +8564,7 @@ function AuthenticatedHEXA({ session, onSignOut }) {
     case "moments":page=<StatusPage profile={profile}/>;break;
     case "calls":page=<CallsPage profile={profile}/>;break;
     case "kora":page=<KoraPage profile={profile}/>;break;
+    case "subscriptions":page=<HEXAchiSubscriptionsPage profile={profile}/>;break;
     case "settings":page=<SettingsPage profile={profile} session={session} onSignOut={onSignOut} onProfileUpdated={setProfile}/>;break;
         case "developer":page=<WorkspacePlaceholder title="" description="Build and connect with HEXA." icon="</>"/>;break;
     default:page=<ChatPage profile={profile} initialConversation={chatTarget?.id ? chatTarget : undefined} onStartCall={(c,type)=>setCallTarget({conversation:c,type})} onOpenChatWithUser={()=>setSearch("")}/>;
@@ -8791,9 +8687,7 @@ export default function App() {
           // First honor any persisted browser session, then wait for one explicit click.
           const hasLocalToken = hasPersistedSupabaseSessionInBrowser();
           if (!explicitSignout && !hasLocalToken) {
-            // Show the full Sign in / Sign up screen by default.
-            // Guest access is available as an explicit option on that screen.
-            if (mountedRef.current) setShowGuestWelcome(false);
+            if (mountedRef.current) setShowGuestWelcome(true);
           }
         }
 
@@ -8824,8 +8718,28 @@ export default function App() {
 
             setSession(nextSession || null);
 
-            // AuthenticatedHEXA loads the profile once the session is rendered.
-            // Keep database work out of this synchronous auth-state callback.
+            /*
+              Do not perform long database operations directly inside
+              the Supabase auth callback. Schedule them after the
+              callback finishes.
+            */
+            if (
+              nextSession?.user &&
+              (event === "SIGNED_IN" ||
+                event === "USER_UPDATED" ||
+                event === "INITIAL_SESSION")
+            ) {
+              setTimeout(() => {
+                ensureHexaProfile(nextSession.user).catch(
+                  (profileError) => {
+                    console.warn(
+                      "HEXA profile bootstrap:",
+                      profileError
+                    );
+                  }
+                );
+              }, 0);
+            }
           }
         );
 
@@ -11080,7 +10994,7 @@ const HEXA_SETTINGS_POLISH_CSS = `
 
 const HEXA_WHITE_THEME_CSS = `
 /* ============================================================
-   HEXA WHITE UI — pure white workspace
+   HEXA WHITE UI — soft light workspace
    ============================================================ */
 [data-hexa-theme="white"] {
   color-scheme: light;
@@ -11095,14 +11009,14 @@ const HEXA_WHITE_THEME_CSS = `
 [data-hexa-theme="white"] .chat-header,
 [data-hexa-theme="white"] .messages-area,
 [data-hexa-theme="white"] .message-composer {
-  background: #fff !important;
-  color: #000 !important;
+  background: #fffefe !important;
+  color: #292638 !important;
 }
 [data-hexa-theme="white"] .chat-list-panel,
 [data-hexa-theme="white"] .chat-header,
 [data-hexa-theme="white"] .message-composer {
-  border-color: rgba(0,0,0,.09) !important;
-  box-shadow: 0 8px 28px rgba(0,0,0,.05) !important;
+  border-color: rgba(49,43,75,.10) !important;
+  box-shadow: 0 8px 28px rgba(49,43,75,.05) !important;
 }
 [data-hexa-theme="white"] .chat-header {
   backdrop-filter: blur(16px) !important;
@@ -11118,7 +11032,7 @@ const HEXA_WHITE_THEME_CSS = `
 [data-hexa-theme="white"] .settings-section-heading span,
 [data-hexa-theme="white"] .settings-card strong,
 [data-hexa-theme="white"] .settings-card p {
-  color: #000 !important;
+  color: #292638 !important;
 }
 [data-hexa-theme="white"] .chat-header-actions button,
 [data-hexa-theme="white"] .message-composer > button,
@@ -11127,55 +11041,55 @@ const HEXA_WHITE_THEME_CSS = `
 [data-hexa-theme="white"] .settings-card button,
 [data-hexa-theme="white"] .language-option,
 [data-hexa-theme="white"] .hexa-theme-option {
-  background: #fff !important;
-  color: #000 !important;
-  border-color: rgba(0,0,0,.12) !important;
+  background: #fffefe !important;
+  color: #292638 !important;
+  border-color: rgba(49,43,75,.12) !important;
 }
 [data-hexa-theme="white"] .chat-header-actions button:hover,
 [data-hexa-theme="white"] .message-composer > button:hover,
 [data-hexa-theme="white"] .language-option:hover,
 [data-hexa-theme="white"] .hexa-theme-option:hover {
-  background: #f3f4f6 !important;
-  color: #000 !important;
+  background: #f0edf7 !important;
+  color: #292638 !important;
 }
 [data-hexa-theme="white"] .conversation.active {
-  background: #f1f1f1 !important;
-  box-shadow: inset 3px 0 0 #000 !important;
+  background: #f0edf7 !important;
+  box-shadow: inset 3px 0 0 #6f5ac8 !important;
 }
 [data-hexa-theme="white"] .chat-search input,
 [data-hexa-theme="white"] .topbar-search input,
 [data-hexa-theme="white"] .message-composer input,
 [data-hexa-theme="white"] .language-search-row {
-  background: #fff !important;
-  color: #000 !important;
-  border-color: rgba(0,0,0,.14) !important;
+  background: #fffefe !important;
+  color: #292638 !important;
+  border-color: rgba(49,43,75,.14) !important;
 }
 [data-hexa-theme="white"] .chat-search input::placeholder,
 [data-hexa-theme="white"] .topbar-search input::placeholder,
 [data-hexa-theme="white"] .message-composer input::placeholder,
 [data-hexa-theme="white"] .language-search-row input::placeholder {
-  color: #6b7280 !important;
+  color: #817b91 !important;
 }
 [data-hexa-theme="white"] .message-composer input:focus {
-  border-color: #000 !important;
-  box-shadow: 0 0 0 3px rgba(0,0,0,.08) !important;
+  border-color: #292638 !important;
+  box-shadow: 0 0 0 3px rgba(49,43,75,.07) !important;
 }
 [data-hexa-theme="white"] .message-composer .send-button,
 [data-hexa-theme="white"] .hero-primary,
 [data-hexa-theme="white"] .send-button {
-  background: #000 !important;
+  background: #6f5ac8 !important;
   color: #fff !important;
-  border-color: #000 !important;
+  border-color: #292638 !important;
 }
 [data-hexa-theme="white"] .message-composer .send-button:hover,
 [data-hexa-theme="white"] .hero-primary:hover,
 [data-hexa-theme="white"] .send-button:hover {
-  background: #222 !important;
+  background: #5e4db4 !important;
 }
 [data-hexa-theme="white"] .hexa-message-row.mine .message-bubble {
-  background: #000 !important;
+  background: #6f5ac8 !important;
   color: #fff !important;
-  border-color: #000 !important;
+  border-color: #292638 !important;
 }
 [data-hexa-theme="white"] .hexa-message-row.mine .message-content,
 [data-hexa-theme="white"] .hexa-message-row.mine .message-meta,
@@ -11183,21 +11097,21 @@ const HEXA_WHITE_THEME_CSS = `
   color: #fff !important;
 }
 [data-hexa-theme="white"] .hexa-message-row.incoming .message-bubble {
-  background: #f3f4f6 !important;
-  color: #000 !important;
-  border-color: rgba(0,0,0,.10) !important;
+  background: #f0edf7 !important;
+  color: #292638 !important;
+  border-color: rgba(49,43,75,.10) !important;
 }
 [data-hexa-theme="white"] .hexa-message-row.incoming .message-content,
 [data-hexa-theme="white"] .hexa-message-row.incoming .message-meta,
 [data-hexa-theme="white"] .hexa-message-row.incoming .message-meta span {
-  color: #000 !important;
+  color: #292638 !important;
 }
 [data-hexa-theme="white"] .message-bubble a,
 [data-hexa-theme="white"] .message-file,
 [data-hexa-theme="white"] .message-file:hover,
 [data-hexa-theme="white"] .quoted-message,
 [data-hexa-theme="white"] .forwarded-label {
-  color: #000 !important;
+  color: #292638 !important;
 }
 [data-hexa-theme="white"] .hexa-message-row.mine .message-bubble a,
 [data-hexa-theme="white"] .hexa-message-row.mine .message-file,
@@ -11214,7 +11128,7 @@ const HEXA_WHITE_THEME_CSS = `
 [data-hexa-theme="white"] .composer-action,
 [data-hexa-theme="white"] .chat-header-actions button,
 [data-hexa-theme="white"] .message-composer > button {
-  color: #000 !important;
+  color: #292638 !important;
 }
 [data-hexa-theme="white"] .chat-settings-popover,
 [data-hexa-theme="white"] .whatsapp-chat-menu,
@@ -11224,32 +11138,32 @@ const HEXA_WHITE_THEME_CSS = `
 [data-hexa-theme="white"] .entity-modal,
 [data-hexa-theme="white"] .status-modal,
 [data-hexa-theme="white"] .hexa-modal-backdrop > div {
-  background: #fff !important;
-  color: #000 !important;
-  border-color: rgba(0,0,0,.12) !important;
-  box-shadow: 0 24px 70px rgba(0,0,0,.16) !important;
+  background: #fffefe !important;
+  color: #292638 !important;
+  border-color: rgba(49,43,75,.12) !important;
+  box-shadow: 0 24px 70px rgba(49,43,75,.13) !important;
 }
 [data-hexa-theme="white"] .whatsapp-chat-menu button,
 [data-hexa-theme="white"] .quick-actions-popover button,
 [data-hexa-theme="white"] .notifications-header button,
 [data-hexa-theme="white"] .notification-item,
 [data-hexa-theme="white"] .settings-section-heading {
-  color: #000 !important;
+  color: #292638 !important;
 }
 [data-hexa-theme="white"] .whatsapp-chat-menu button:hover,
 [data-hexa-theme="white"] .quick-actions-popover button:hover,
 [data-hexa-theme="white"] .quick-actions-popover button.selected {
-  background: #f3f4f6 !important;
-  color: #000 !important;
+  background: #f0edf7 !important;
+  color: #292638 !important;
 }
 [data-hexa-theme="white"] .settings-section,
 [data-hexa-theme="white"] .settings-card,
 [data-hexa-theme="white"] .hexa-profile-settings,
 [data-hexa-theme="white"] .hexa-theme-panel,
 [data-hexa-theme="white"] .language-picker-panel {
-  background: #fff !important;
-  color: #000 !important;
-  border-color: rgba(0,0,0,.10) !important;
+  background: #fffefe !important;
+  color: #292638 !important;
+  border-color: rgba(49,43,75,.10) !important;
   box-shadow: 0 14px 40px rgba(0,0,0,.06) !important;
 }
 [data-hexa-theme="white"] .settings-card .settings-status,
@@ -11259,18 +11173,18 @@ const HEXA_WHITE_THEME_CSS = `
 [data-hexa-theme="white"] .language-current-row span,
 [data-hexa-theme="white"] .language-save-row span,
 [data-hexa-theme="white"] .language-option code {
-  color: #4b5563 !important;
+  color: #777287 !important;
 }
 [data-hexa-theme="white"] .hexa-theme-option.selected {
-  border-color: #000 !important;
-  background: #f7f7f7 !important;
-  box-shadow: inset 0 0 0 2px #000, 0 12px 26px rgba(0,0,0,.08) !important;
+  border-color: #292638 !important;
+  background: #f4f1fb !important;
+  box-shadow: inset 0 0 0 2px #6f5ac8, 0 12px 26px rgba(49,43,75,.07) !important;
 }
 [data-hexa-theme="white"] .hexa-theme-option.selected .theme-selected,
 [data-hexa-theme="white"] .language-option.selected .language-radio {
-  background: #000 !important;
+  background: #6f5ac8 !important;
   color: #fff !important;
-  border-color: #000 !important;
+  border-color: #292638 !important;
 }
 `;
 
@@ -11632,25 +11546,6 @@ const HEXACHI_ARRIVAL_CSS = `
 @media(prefers-reduced-motion:reduce){.hexachi-arrival-grid,.hexachi-orbit,.hexachi-live-dot,.hexachi-core-aura,.hexachi-core-logo,.hexachi-core-ring,.hexachi-signal-wave i,.hexachi-entry-ring,.hexachi-entry-mark,.hexachi-entry-meter i{animation:none!important}}
 `;
 
-const HEXA_KORA_AI_UPGRADE_CSS = `
-.kora-new-chat{margin-left:auto;white-space:nowrap}.kora-capabilities{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:18px}.kora-capabilities span{border:1px solid var(--hexa-border);background:var(--hexa-panel-2);border-radius:999px;padding:8px 11px;font-size:11px;color:var(--hexa-muted)}.kora-message-body{min-width:0;max-width:100%}.kora-message-body p{overflow-wrap:anywhere}.kora-attached-image{display:flex;flex-direction:column;gap:5px;margin:0 0 7px}.kora-attached-image img{max-width:min(320px,100%);max-height:280px;object-fit:contain;border-radius:12px;background:var(--hexa-panel-2)}.kora-attached-image small,.kora-attachment-preview small{color:var(--hexa-muted);font-size:11px}.kora-composer-enhanced{align-items:center;flex-wrap:wrap}.kora-tool-btn,.kora-web-search{height:42px;border:1px solid var(--hexa-border);border-radius:12px;background:var(--hexa-panel-2);color:var(--hexa-text);cursor:pointer;padding:0 12px;flex:0 0 auto}.kora-web-search{display:flex;align-items:center;gap:5px;font-size:13px}.kora-web-search.enabled{background:rgba(124,92,255,.16);border-color:var(--hexa-accent);color:var(--hexa-text)}.kora-attachment-preview{display:flex;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid var(--hexa-border);background:var(--hexa-panel)}.kora-attachment-preview img{width:48px;height:48px;object-fit:cover;border-radius:9px}.kora-attachment-preview div{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}.kora-attachment-preview strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--hexa-text)}.kora-attachment-preview button{border:0;border-radius:50%;width:32px;height:32px;background:var(--hexa-panel-2);color:var(--hexa-text);font-size:22px;cursor:pointer}.kora-status-message{padding:7px 14px;font-size:12px;color:var(--hexa-muted)}.kora-footer-note{padding:0 14px 10px;font-size:10px;color:var(--hexa-muted);line-height:1.45}.kora-composer-enhanced input[aria-label="Message Kora"]{flex:1 1 130px}.kora-tool-btn:disabled,.kora-web-search:disabled{opacity:.5;cursor:not-allowed}@media(max-width:700px){.kora-new-chat{padding:9px 10px;font-size:11px}.kora-composer-enhanced{gap:6px}.kora-web-search{padding:0 9px}.kora-web-search span{display:none}.kora-composer-enhanced input[aria-label="Message Kora"]{flex-basis:100%;order:3}.kora-composer-enhanced .hero-primary{order:4;flex:1}.kora-composer-enhanced .kora-web-search{order:2}.kora-composer-enhanced .kora-mic-btn{order:1}.kora-composer-enhanced .kora-tool-btn{order:0}}
-`;
+const APP_STYLES = APP_STYLES_HEAD + APP_STYLES_TAIL + HEXACHI_ARRIVAL_CSS + HEXA_MOMENTS_ARRIVAL_CSS + HEXA_PROFILE_EDIT_CSS + HEXA_SETTINGS_POLISH_CSS + HEXA_WHITE_THEME_CSS + HEXA_MOMENTS_CSS + HEXA_KORA_CSS + HEXA_COMPOSER_CSS + HEXA_PINNED_MESSAGES_CSS + HEXA_UI_POLISH_CSS + HEXA_MOBILE_CSS + HEXA_GUEST_PRIVACY_CSS;
 
-const HEXA_KORA_AI_ASSISTANCE_UPGRADE_CSS = `
-/* Kora signature UI: cosmic glass, readable contrast, responsive controls */
-.kora-brand-icon{position:relative;overflow:hidden;background:radial-gradient(circle at 28% 24%,#d9c7ff 0,#9165ff 28%,#4f32b8 63%,#17102f 100%)!important;box-shadow:0 0 34px rgba(145,101,255,.34),inset 0 1px rgba(255,255,255,.65)!important}
-.kora-powered-pill{display:inline-flex;align-items:center;gap:7px;margin-top:7px;padding:5px 9px;border:1px solid rgba(164,139,255,.28);border-radius:999px;background:rgba(124,92,255,.09);color:var(--hexa-muted);font-size:10px;letter-spacing:.025em}
-.kora-powered-pill i{width:6px;height:6px;border-radius:50%;background:#9a7cff;box-shadow:0 0 10px #9a7cff}
-.kora-page-card{position:relative;background:radial-gradient(ellipse at 50% -12%,rgba(123,92,255,.16),transparent 42%),linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.018))!important;border-color:rgba(160,137,255,.18)!important}
-.kora-voice-hero{background:radial-gradient(ellipse at 12% 20%,rgba(139,92,246,.19),transparent 44%),linear-gradient(115deg,rgba(124,92,255,.08),rgba(0,194,255,.035))!important}
-.kora-orb{background:radial-gradient(circle at 32% 25%,#f4eaff 0,#bca2ff 16%,#7956e8 44%,#30205e 76%,#151023 100%)!important;border:1px solid rgba(255,255,255,.4);box-shadow:0 0 0 7px rgba(124,92,255,.07),0 0 44px rgba(124,92,255,.42),inset 0 0 18px rgba(255,255,255,.3)!important}
-.kora-empty>div{background:radial-gradient(circle at 30% 25%,#e8dcff,#9a7aff 35%,#4e32a4 75%)!important;box-shadow:0 0 38px rgba(124,92,255,.3)!important}
-.kora-voice-prompts button{transition:transform .18s ease,border-color .18s ease,background .18s ease}
-.kora-voice-prompts button:hover{transform:translateY(-2px);border-color:rgba(154,124,255,.7);background:rgba(124,92,255,.12)}
-.kora-footer-note{display:flex;flex-wrap:wrap;gap:7px 12px;align-items:center;padding-top:2px}
-.kora-footer-brand{color:var(--hexa-muted);font-weight:750;white-space:nowrap}
-.kora-composer-enhanced{border-top-color:rgba(154,124,255,.17)!important}
-@media(max-width:700px){.kora-powered-pill{font-size:9px}.kora-footer-note{font-size:9px;gap:5px}}
-`;
 
-const APP_STYLES = APP_STYLES_HEAD + APP_STYLES_TAIL + HEXACHI_ARRIVAL_CSS + HEXA_MOMENTS_ARRIVAL_CSS + HEXA_PROFILE_EDIT_CSS + HEXA_SETTINGS_POLISH_CSS + HEXA_WHITE_THEME_CSS + HEXA_MOMENTS_CSS + HEXA_KORA_CSS + HEXA_KORA_AI_UPGRADE_CSS + HEXA_COMPOSER_CSS + HEXA_PINNED_MESSAGES_CSS + HEXA_UI_POLISH_CSS + HEXA_MOBILE_CSS + HEXA_GUEST_PRIVACY_CSS;
