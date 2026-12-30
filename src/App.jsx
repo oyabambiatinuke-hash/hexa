@@ -1442,11 +1442,13 @@ function Sidebar({
   setActivePage,
   profile,
   onSignOut,
+  onNavigate,
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { language, t } = useHexaLanguage();
 
   function navigate(id) {
+    onNavigate?.(id);
     setActivePage(id);
     setMobileOpen(false);
   }
@@ -8569,7 +8571,7 @@ function AuthenticatedHEXA({ session, onSignOut }) {
         case "developer":page=<WorkspacePlaceholder title="" description="Build and connect with HEXA." icon="</>"/>;break;
     default:page=<ChatPage profile={profile} initialConversation={chatTarget?.id ? chatTarget : undefined} onStartCall={(c,type)=>setCallTarget({conversation:c,type})} onOpenChatWithUser={()=>setSearch("")}/>;
   }
-  return <div className="hexa-app hexachi-experience-shell"><HexachiWorldStyles/><HexachiAtmosphere activePage={activePage}/>{showHexachiEntry && <HexachiEntryOverlay onDone={finishHexachiEntry} />}<HexachiBeginnerGuide open={showBeginnerGuide} step={beginnerStep} setStep={setBeginnerStep} onClose={closeBeginnerGuide} setActivePage={setActivePage}/><IncomingCallWatcher profile={profile}/><Sidebar activePage={activePage} setActivePage={setActivePage} profile={profile}/><div className="hexa-main"><Topbar profile={profile} search={search} setSearch={setSearch} activePage={activePage} onNotifications={()=>setShowNotifications(v=>!v)} notificationCount={notifications.length} onSettings={()=>setActivePage("settings")}/><main className="hexa-content"><TemporaryGuestBanner profile={profile} onOpenSettings={()=>setActivePage("settings")}/><HexachiPageGuide activePage={activePage} setActivePage={setActivePage} onOpenGuide={()=>{setBeginnerStep(0);setShowBeginnerGuide(true)}}/><UniversalSearch search={search} profile={profile} onMessage={async p=>{setSearch("");const {data}=await supabase.from("conversations").select("*").eq("type","direct").or(`and(user_a.eq.${profile.id},user_b.eq.${p.id}),and(user_a.eq.${p.id},user_b.eq.${profile.id})`).limit(1).maybeSingle();if(data){setChatTarget({...data,name:p.full_name||p.username,kind:"direct"});setActivePage("chat")}else{const {data:newChat,error}=await supabase.rpc("hexa_get_or_create_direct",{p_other_user_id:p.id});if(error){alert(error.message);return}setChatTarget({...newChat,name:p.full_name||p.username,kind:"direct"});setActivePage("chat")}}}/>{showNotifications&&<div className="notifications-panel"><div className="notifications-header"><strong>Notifications</strong><button onClick={()=>setNotifications([])}>Clear</button></div>{notifications.length?notifications.map(n=><div className="notification-item" key={n.id}><span>●</span><div><strong>{n.title}</strong><p>{n.body}</p><small>{new Date(n.created_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</small></div></div>):<div className="notification-empty">You're all caught up.</div>}</div>}{page}{callTarget&&<WebRTCCallLauncher profile={profile} target={callTarget} onClose={()=>setCallTarget(null)}/>}<HexachiCreateDock setActivePage={setActivePage}/>
+  return <div className="hexa-app hexachi-experience-shell"><HexachiWorldStyles/><HexachiAtmosphere activePage={activePage}/>{showHexachiEntry && <HexachiEntryOverlay onDone={finishHexachiEntry} />}<HexachiBeginnerGuide open={showBeginnerGuide} step={beginnerStep} setStep={setBeginnerStep} onClose={closeBeginnerGuide} setActivePage={setActivePage}/><IncomingCallWatcher profile={profile}/><Sidebar activePage={activePage} setActivePage={setActivePage} profile={profile} onNavigate={id => { if (id === "chat") setChatTarget(null); }}/><div className="hexa-main"><Topbar profile={profile} search={search} setSearch={setSearch} activePage={activePage} onNotifications={()=>setShowNotifications(v=>!v)} notificationCount={notifications.length} onSettings={()=>setActivePage("settings")}/><main className="hexa-content"><TemporaryGuestBanner profile={profile} onOpenSettings={()=>setActivePage("settings")}/><HexachiPageGuide activePage={activePage} setActivePage={setActivePage} onOpenGuide={()=>{setBeginnerStep(0);setShowBeginnerGuide(true)}}/><UniversalSearch search={search} profile={profile} onMessage={async p=>{setSearch("");const {data}=await supabase.from("conversations").select("*").eq("type","direct").or(`and(user_a.eq.${profile.id},user_b.eq.${p.id}),and(user_a.eq.${p.id},user_b.eq.${profile.id})`).limit(1).maybeSingle();if(data){setChatTarget({...data,name:p.full_name||p.username,kind:"direct"});setActivePage("chat")}else{const {data:newChat,error}=await supabase.rpc("hexa_get_or_create_direct",{p_other_user_id:p.id});if(error){alert(error.message);return}setChatTarget({...newChat,name:p.full_name||p.username,kind:"direct"});setActivePage("chat")}}}/>{showNotifications&&<div className="notifications-panel"><div className="notifications-header"><strong>Notifications</strong><button onClick={()=>setNotifications([])}>Clear</button></div>{notifications.length?notifications.map(n=><div className="notification-item" key={n.id}><span>●</span><div><strong>{n.title}</strong><p>{n.body}</p><small>{new Date(n.created_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</small></div></div>):<div className="notification-empty">You're all caught up.</div>}</div>}{page}{callTarget&&<WebRTCCallLauncher profile={profile} target={callTarget} onClose={()=>setCallTarget(null)}/>}<HexachiCreateDock setActivePage={setActivePage}/>
       {koraMediaResults.length>0 && <div className="story-viewer" style={{zIndex:1600}} onClick={()=>setKoraMediaResults([])}>
         <div className="coming-card kora-media-results" onClick={e=>e.stopPropagation()} style={{width:"min(860px,94vw)",maxHeight:"88vh",overflow:"auto"}}>
           <div className="section-heading" style={{marginBottom:12}}><div><strong>Kora found these media</strong><p>From HEXA messages and Moments.</p></div><button className="hero-secondary" type="button" onClick={()=>setKoraMediaResults([])}>Close</button></div>
@@ -8599,22 +8601,6 @@ export default function App() {
   const [captchaError, setCaptchaError] = useState("");
 
   const mountedRef = useRef(true);
-
-  // Load the Google AdSense library once for the entire HEXAchi app.
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-
-    const scriptId = "hexa-google-adsense";
-    if (document.getElementById(scriptId)) return;
-
-    const script = document.createElement("script");
-    script.id = scriptId;
-    script.async = true;
-    script.src =
-      "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2459239137356408";
-    script.crossOrigin = "anonymous";
-    document.head.appendChild(script);
-  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
