@@ -1569,12 +1569,13 @@ function Topbar({ profile, search, setSearch, activePage, onNotifications, notif
 /* ============================================================
    GOOGLE ADSENSE — HEXACHI HOME DISPLAY UNIT
    ============================================================ */
-function HEXAchiHomeAd() {
+function HEXAchiAd({ slot, label = "HEXAchi" }) {
   const adRef = useRef(null);
   const requestedRef = useRef(false);
 
   useEffect(() => {
-    if (requestedRef.current || !adRef.current) return;
+    const adElement = adRef.current;
+    if (!adElement || requestedRef.current) return;
     requestedRef.current = true;
 
     const client = "ca-pub-2459239137356408";
@@ -1591,22 +1592,18 @@ function HEXAchiHomeAd() {
     try {
       (window.adsbygoogle = window.adsbygoogle || []).push({});
     } catch (error) {
-      console.warn("HEXAchi AdSense initialisation:", error);
+      console.warn(`HEXAchi ${label} AdSense initialisation:`, error);
     }
-  }, []);
+  }, [slot, label]);
 
   return (
-    <div className="hexachi-home-ad" aria-label="Advertisement">
+    <div className="hexachi-home-ad" aria-label={`${label} advertisement`}>
       <span className="hexachi-ad-label">ADVERTISEMENT</span>
-      <ins
-        ref={adRef}
-        className="adsbygoogle"
+      <ins ref={adRef} className="adsbygoogle"
         style={{ display: "block", minHeight: 90, width: "100%" }}
         data-ad-client="ca-pub-2459239137356408"
-        data-ad-slot="7236242472"
-        data-ad-format="auto"
-        data-full-width-responsive="true"
-      />
+        data-ad-slot={slot} data-ad-format="auto"
+        data-full-width-responsive="true" />
     </div>
   );
 }
@@ -1859,7 +1856,7 @@ function NexusHome({ profile, setActivePage }) {
         })}
       </div>
 
-      <HEXAchiHomeAd />
+      <HEXAchiAd slot="7236242472" label="Home" />
 
       <div className="nexus-feed-layout">
         <div className="nexus-feed-main">
@@ -6665,7 +6662,7 @@ function CreateEntityModal({ type, profile, onClose, onCreated }) {
 function GroupsPage({ profile, onOpenChat }) {
   const [groups,setGroups]=useState([]);const[show,setShow]=useState(false);const[loading,setLoading]=useState(true);
   useEffect(()=>{(async()=>{const {data}=await supabase.from("conversations").select("*").eq("type","group").order("created_at",{ascending:false});setGroups(data||[]);setLoading(false)})();},[]);
-  return <section className="workspace-page"><div className="page-heading"><div className="page-heading-icon">👥</div><div><h1>Groups</h1><p>Create group conversations and manage members.</p></div><button className="hero-primary heading-action" onClick={()=>setShow(true)}>＋ Create Group</button></div><HEXAchiHomeAd /><div className="entity-grid">{loading?<div className="coming-card"><h2>Loading groups…</h2></div>:groups.length?groups.map(g=><button className="entity-card" key={g.id} onClick={()=>onOpenChat?.({...g,kind:"group",online:true})}><Avatar name={g.name} size={54}/><strong>{g.name}</strong><span>{g.description||"HEXA group conversation"}</span></button>):<div className="coming-card"><div>👥</div><h2>Your groups</h2><p>No groups yet. Create one and add HEXA users.</p></div>}</div>{show&&<CreateEntityModal type="Group" profile={profile} onClose={()=>setShow(false)} onCreated={g=>setGroups(x=>[g,...x])}/>}</section>;
+  return <section className="workspace-page"><div className="page-heading"><div className="page-heading-icon">👥</div><div><h1>Groups</h1><p>Create group conversations and manage members.</p></div><button className="hero-primary heading-action" onClick={()=>setShow(true)}>＋ Create Group</button></div><HEXAchiAd slot="4582158979" label="Groups" /><div className="entity-grid">{loading?<div className="coming-card"><h2>Loading groups…</h2></div>:groups.length?groups.map(g=><button className="entity-card" key={g.id} onClick={()=>onOpenChat?.({...g,kind:"group",online:true})}><Avatar name={g.name} size={54}/><strong>{g.name}</strong><span>{g.description||"HEXA group conversation"}</span></button>):<div className="coming-card"><div>👥</div><h2>Your groups</h2><p>No groups yet. Create one and add HEXA users.</p></div>}</div>{show&&<CreateEntityModal type="Group" profile={profile} onClose={()=>setShow(false)} onCreated={g=>setGroups(x=>[g,...x])}/>}</section>;
 }
 
 function CommunitiesPage({ profile }) {
@@ -6703,7 +6700,7 @@ function CommunitiesPage({ profile }) {
         <div><h1>Communities</h1><p>Bring groups and people together.</p></div>
         <button className="hero-primary heading-action" onClick={() => setShow(true)}>＋ Create Community</button>
       </div>
-      <HEXAchiHomeAd />
+      <HEXAchiAd slot="2882064492" label="Communities" />
       {error && <div className="hexa-inline-warning">{error}</div>}
       <div className="entity-grid">
         {loading ? (
@@ -6731,7 +6728,7 @@ function ChannelsPage({ profile }) {
   const[channels,setChannels]=useState([]);const[name,setName]=useState("");const[creating,setCreating]=useState(false);
   useEffect(()=>{supabase.from("conversations").select("*").eq("type","group").order("created_at",{ascending:false}).then(({data})=>setChannels((data||[]).filter(x=>x.metadata?.channel===true||/^channel:/i.test(x.name||""))))},[]);
   async function create(){if(!name.trim())return;setCreating(true);const {data,error}=await supabase.from("conversations").insert({type:"group",name:`channel:${name.trim()}`,created_by:profile.id,owner_id:profile.id}).select("*").single();if(error)alert(error.message);else{await supabase.from("conversation_members").insert({conversation_id:data.id,user_id:profile.id,is_admin:true});setChannels(x=>[data,...x]);setName("")}setCreating(false)}
-  return <section className="workspace-page"><div className="page-heading"><div className="page-heading-icon">▣</div><div><h1>Channels</h1><p>Broadcast-style HEXA spaces.</p></div></div><HEXAchiHomeAd /><div className="settings-card"><div><strong>Create a channel</strong><p>Channels use the existing group conversation infrastructure.</p></div><input className="modal-input" style={{maxWidth:300}} value={name} onChange={e=>setName(e.target.value)} placeholder="Channel name"/><button onClick={create} disabled={creating}>Create</button></div><div className="entity-grid">{channels.map(c=><div className="entity-card" key={c.id}><strong>{String(c.name).replace(/^channel:/i,"")}</strong><span>Channel</span></div>)}</div></section>;
+  return <section className="workspace-page"><div className="page-heading"><div className="page-heading-icon">▣</div><div><h1>Channels</h1><p>Broadcast-style HEXA spaces.</p></div></div><HEXAchiAd slot="8853264838" label="Channels" /><div className="settings-card"><div><strong>Create a channel</strong><p>Channels use the existing group conversation infrastructure.</p></div><input className="modal-input" style={{maxWidth:300}} value={name} onChange={e=>setName(e.target.value)} placeholder="Channel name"/><button onClick={create} disabled={creating}>Create</button></div><div className="entity-grid">{channels.map(c=><div className="entity-card" key={c.id}><strong>{String(c.name).replace(/^channel:/i,"")}</strong><span>Channel</span></div>)}</div></section>;
 }
 
 const MOMENT_MOODS = [
@@ -7131,7 +7128,7 @@ function StatusPage({ profile }) {
       </div>
     </div>
     {statusError && <div className="settings-card status-error"><strong>Status</strong><p>{statusError}</p><button onClick={() => setStatusError("")}>Dismiss</button></div>}
-    <HEXAchiHomeAd />
+    <HEXAchiAd slot="3787952057" label="Moments" />
     <div className="status-row status-scroll-row">
       <button className="create-status-card" onClick={() => setShow(true)}><div className="create-status-plus">＋</div><strong>Create Moment</strong><span>Text, photo or video</span></button>
       {loading ? <div className="coming-card"><h2>Loading statuses…</h2></div> : statuses.map((s) => <button key={s.id} className={`status-card moments-story-card ${viewed[s.id] ? "seen" : "unseen"}`} onClick={() => openStatus(s)}><div className="status-preview">{s.media_url && s.media_type === "image" ? <img src={s.media_url} alt=""/> : s.media_url && s.media_type === "video" ? <video src={s.media_url} muted playsInline/> : <span className="moment-text-preview">Aa</span>}<span className="moment-story-badge">{viewed[s.id] ? "Viewed" : "New"}</span></div><div className="moment-card-body"><div className="moment-card-author"><Avatar src={s.user_id === profile.id ? profile.avatar_url : ""} name={s.user_id === profile.id ? (profile.full_name || profile.username || "You") : "HEXA User"} size={32}/><div><strong>{s.user_id === profile.id ? (profile.full_name || profile.username || "You") : "HEXA User"}</strong><small>{s.created_at ? new Date(s.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</small></div></div><div className="moment-card-tags"><span>{MOMENT_MOODS.find((m) => m[0] === s.metadata?.mood)?.[1] || "✨"} {MOMENT_MOODS.find((m) => m[0] === s.metadata?.mood)?.[2] || "Spark"}</span><span>⏳ {s.metadata?.duration_label || "30 days"}</span>{s.metadata?.location && <span>📍</span>}{s.metadata?.capsule && new Date(s.metadata.capsule).getTime() > Date.now() && <span>🔮 Sealed</span>}</div><p>{s.description || s.text || "Media Moment"}</p>{s.metadata?.thought && <div className="moment-card-thought">🧠 {String(s.metadata.thought).slice(0, 100)}{String(s.metadata.thought).length > 100 ? "…" : ""}</div>}<div className="moment-card-stats"><span>❤️ {counts[s.id] || 0}</span><span>👁 {counts[`${s.id}:views`] || 0}</span><span>💬 {counts[`${s.id}:comments`] || 0}</span></div></div></button>)}
