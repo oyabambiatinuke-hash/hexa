@@ -1583,6 +1583,7 @@ function HexachiPageGuide({ activePage, setActivePage, onOpenGuide }) {
 function Sidebar({
   activePage,
   setActivePage,
+  onNavigateChat,
   profile,
   onSignOut,
 }) {
@@ -1590,7 +1591,8 @@ function Sidebar({
   const { language, t } = useHexaLanguage();
 
   function navigate(id) {
-    setActivePage(id);
+    if (id === "chat") onNavigateChat?.();
+    else setActivePage(id);
     setMobileOpen(false);
   }
 
@@ -8774,7 +8776,7 @@ function AuthenticatedHEXA({ session, onSignOut }) {
     setShowHexachiEntry(false);
   }, []);
 
-  const [profile,setProfile]=useState(null),[profileLoading,setProfileLoading]=useState(true),[activePage,setActivePage]=useState(()=>{try{return localStorage.getItem("hexachi-beginner-seen-v2")==="1"?"chat":"nexus";}catch{return "nexus";}}),[search,setSearch]=useState(""),[notifications,setNotifications]=useState([]),[showNotifications,setShowNotifications]=useState(false),[chatTarget,setChatTarget]=useState(null),[callTarget,setCallTarget]=useState(null);
+  const [profile,setProfile]=useState(null),[profileLoading,setProfileLoading]=useState(true),[activePage,setActivePage]=useState(()=>{try{return localStorage.getItem("hexachi-beginner-seen-v2")==="1"?"chat":"nexus";}catch{return "nexus";}}),[search,setSearch]=useState(""),[notifications,setNotifications]=useState([]),[showNotifications,setShowNotifications]=useState(false),[chatTarget,setChatTarget]=useState(null),[callTarget,setCallTarget]=useState(null),[chatNavVersion,setChatNavVersion]=useState(0);
   const [showBeginnerGuide, setShowBeginnerGuide] = useState(() => { try { return localStorage.getItem("hexachi-beginner-seen-v2") !== "1"; } catch { return true; } });
   const [beginnerStep, setBeginnerStep] = useState(0);
   const [koraMediaResults, setKoraMediaResults] = useState([]);
@@ -8782,6 +8784,48 @@ function AuthenticatedHEXA({ session, onSignOut }) {
   useEffect(()=>{let cancelled=false;(async()=>{const result=await ensureHexaProfile(session?.user);if(!cancelled){setProfile(result);setProfileLoading(false)}})();return()=>{cancelled=true}},[session?.user?.id]);
   const { setLanguage: setGlobalLanguage } = useHexaLanguage();
   useEffect(()=>{ if(profile?.language && profile.language !== getSavedHexaLanguage()) setGlobalLanguage(profile.language); },[profile?.language]);
+  // Track genuine signed-in app activity so the 48-hour inactive-account
+  // cleanup does not remove people who are actively using HEXAchi.
+  useEffect(() => {
+    if (!profile?.id) return;
+    let lastWrite = 0;
+    let writeInFlight = false;
+    let hasInteracted = false;
+    const recordActivity = async (force = false) => {
+      if (document.visibilityState === "hidden" || writeInFlight) return;
+      const now = Date.now();
+      if (!force && now - lastWrite < 60_000) return;
+      lastWrite = now;
+      writeInFlight = true;
+      try {
+        const { error } = await supabase
+          .from("profiles")
+          .update({ has_activity: true, last_activity_at: new Date(now).toISOString() })
+          .eq("id", profile.id);
+        if (error) console.warn("HEXA activity heartbeat:", error.message);
+      } catch (error) {
+        console.warn("HEXA activity heartbeat:", error?.message || error);
+      } finally {
+        writeInFlight = false;
+      }
+    };
+    const onActivity = () => { hasInteracted = true; void recordActivity(false); };
+    const onVisibility = () => { if (hasInteracted && document.visibilityState === "visible") void recordActivity(true); };
+    const events = ["pointerdown", "keydown", "touchstart", "scroll"];
+    events.forEach((eventName) => window.addEventListener(eventName, onActivity, { passive: true }));
+    document.addEventListener("visibilitychange", onVisibility);
+    const heartbeat = window.setInterval(() => { if (hasInteracted) void recordActivity(true); }, 5 * 60 * 1000);
+    return () => {
+      events.forEach((eventName) => window.removeEventListener(eventName, onActivity));
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.clearInterval(heartbeat);
+    };
+  }, [profile?.id]);
+  const openChatList = useCallback(() => {
+    setChatTarget(null);
+    setChatNavVersion((version) => version + 1);
+    setActivePage("chat");
+  }, []);
   useEffect(()=>{if(!profile?.id)return;const channel=supabase.channel(`hexa-notifications-${profile.id}`).on("postgres_changes",{event:"INSERT",schema:"public",table:"messages"},p=>{if(p.new?.sender_id===profile.id)return;setNotifications(x=>[{id:Date.now(),title:"New message",body:p.new?.content||"New message",created_at:new Date().toISOString()},...x].slice(0,50))}).subscribe();return()=>supabase.removeChannel(channel)},[profile?.id]);
   useEffect(()=>{
     const handler=(event)=>{
@@ -8805,7 +8849,7 @@ function AuthenticatedHEXA({ session, onSignOut }) {
   }
   let page; switch(activePage){
     case "nexus":page=<NexusHome profile={profile} setActivePage={setActivePage}/>;break;
-    case "chat":page=<ChatPage profile={profile} initialConversation={chatTarget?.id ? chatTarget : undefined} onStartCall={(c,type)=>setCallTarget({conversation:c,type})} onOpenChatWithUser={()=>setSearch("")}/>;break;
+    case "chat":page=<ChatPage key={chatNavVersion} profile={profile} initialConversation={chatTarget?.id ? chatTarget : undefined} onStartCall={(c,type)=>setCallTarget({conversation:c,type})} onOpenChatWithUser={()=>setSearch("")}/>;break;
     case "groups":page=<GroupsPage profile={profile} onOpenChat={c=>{setChatTarget(c);setActivePage("chat")}}/>;break;
     case "communities":page=<CommunitiesPage profile={profile}/>;break;
     case "channels":page=<ChannelsPage profile={profile}/>;break;
@@ -8816,7 +8860,7 @@ function AuthenticatedHEXA({ session, onSignOut }) {
         case "developer":page=<WorkspacePlaceholder title="" description="Build and connect with HEXA." icon="</>"/>;break;
     default:page=<ChatPage profile={profile} initialConversation={chatTarget?.id ? chatTarget : undefined} onStartCall={(c,type)=>setCallTarget({conversation:c,type})} onOpenChatWithUser={()=>setSearch("")}/>;
   }
-  return <div className="hexa-app hexachi-experience-shell"><HexachiWorldStyles/><HexachiAtmosphere activePage={activePage}/>{showHexachiEntry && <HexachiEntryOverlay onDone={finishHexachiEntry} />}<HexachiBeginnerGuide open={showBeginnerGuide} step={beginnerStep} setStep={setBeginnerStep} onClose={closeBeginnerGuide} setActivePage={setActivePage}/><IncomingCallWatcher profile={profile}/><Sidebar activePage={activePage} setActivePage={setActivePage} profile={profile}/><div className="hexa-main"><Topbar profile={profile} search={search} setSearch={setSearch} activePage={activePage} onNotifications={()=>setShowNotifications(v=>!v)} notificationCount={notifications.length} onSettings={()=>setActivePage("settings")}/><main className="hexa-content"><TemporaryGuestBanner profile={profile} onOpenSettings={()=>setActivePage("settings")}/><HexachiPageGuide activePage={activePage} setActivePage={setActivePage} onOpenGuide={()=>{setBeginnerStep(0);setShowBeginnerGuide(true)}}/><UniversalSearch search={search} profile={profile} onMessage={async p=>{setSearch("");const {data}=await supabase.from("conversations").select("*").eq("type","direct").or(`and(user_a.eq.${profile.id},user_b.eq.${p.id}),and(user_a.eq.${p.id},user_b.eq.${profile.id})`).limit(1).maybeSingle();if(data){setChatTarget({...data,name:p.full_name||p.username,kind:"direct"});setActivePage("chat")}else{const {data:newChat,error}=await supabase.rpc("hexa_get_or_create_direct",{p_other_user_id:p.id});if(error){alert(error.message);return}setChatTarget({...newChat,name:p.full_name||p.username,kind:"direct"});setActivePage("chat")}}}/>{showNotifications&&<div className="notifications-panel"><div className="notifications-header"><strong>Notifications</strong><button onClick={()=>setNotifications([])}>Clear</button></div>{notifications.length?notifications.map(n=><div className="notification-item" key={n.id}><span>●</span><div><strong>{n.title}</strong><p>{n.body}</p><small>{new Date(n.created_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</small></div></div>):<div className="notification-empty">You're all caught up.</div>}</div>}{page}{callTarget&&<WebRTCCallLauncher profile={profile} target={callTarget} onClose={()=>setCallTarget(null)}/>}
+  return <div className="hexa-app hexachi-experience-shell"><HexachiWorldStyles/><HexachiAtmosphere activePage={activePage}/>{showHexachiEntry && <HexachiEntryOverlay onDone={finishHexachiEntry} />}<HexachiBeginnerGuide open={showBeginnerGuide} step={beginnerStep} setStep={setBeginnerStep} onClose={closeBeginnerGuide} setActivePage={setActivePage}/><IncomingCallWatcher profile={profile}/><Sidebar activePage={activePage} setActivePage={setActivePage} onNavigateChat={openChatList} profile={profile}/><div className="hexa-main"><Topbar profile={profile} search={search} setSearch={setSearch} activePage={activePage} onNotifications={()=>setShowNotifications(v=>!v)} notificationCount={notifications.length} onSettings={()=>setActivePage("settings")}/><main className="hexa-content"><TemporaryGuestBanner profile={profile} onOpenSettings={()=>setActivePage("settings")}/><HexachiPageGuide activePage={activePage} setActivePage={setActivePage} onOpenGuide={()=>{setBeginnerStep(0);setShowBeginnerGuide(true)}}/><UniversalSearch search={search} profile={profile} onMessage={async p=>{setSearch("");const {data}=await supabase.from("conversations").select("*").eq("type","direct").or(`and(user_a.eq.${profile.id},user_b.eq.${p.id}),and(user_a.eq.${p.id},user_b.eq.${profile.id})`).limit(1).maybeSingle();if(data){setChatTarget({...data,name:p.full_name||p.username,kind:"direct"});setActivePage("chat")}else{const {data:newChat,error}=await supabase.rpc("hexa_get_or_create_direct",{p_other_user_id:p.id});if(error){alert(error.message);return}setChatTarget({...newChat,name:p.full_name||p.username,kind:"direct"});setActivePage("chat")}}}/>{showNotifications&&<div className="notifications-panel"><div className="notifications-header"><strong>Notifications</strong><button onClick={()=>setNotifications([])}>Clear</button></div>{notifications.length?notifications.map(n=><div className="notification-item" key={n.id}><span>●</span><div><strong>{n.title}</strong><p>{n.body}</p><small>{new Date(n.created_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</small></div></div>):<div className="notification-empty">You're all caught up.</div>}</div>}{page}{callTarget&&<WebRTCCallLauncher profile={profile} target={callTarget} onClose={()=>setCallTarget(null)}/>}
       {koraMediaResults.length>0 && <div className="story-viewer" style={{zIndex:1600}} onClick={()=>setKoraMediaResults([])}>
         <div className="coming-card kora-media-results" onClick={e=>e.stopPropagation()} style={{width:"min(860px,94vw)",maxHeight:"88vh",overflow:"auto"}}>
           <div className="section-heading" style={{marginBottom:12}}><div><strong>Kora found these media</strong><p>From HEXA messages and Moments.</p></div><button className="hero-secondary" type="button" onClick={()=>setKoraMediaResults([])}>Close</button></div>
