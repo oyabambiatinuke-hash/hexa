@@ -8199,13 +8199,6 @@ function ProfileEditModal({ profile, onClose, onSaved }) {
   </div></div>;
 }
 
-function hexaDecodeVapidPublicKey(value) {
-  const normalized = String(value || "").trim().replace(/-/g, "+").replace(/_/g, "/");
-  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
-  const raw = window.atob(padded);
-  return Uint8Array.from(raw, character => character.charCodeAt(0));
-}
-
 function SettingsPage({ profile, session, onSignOut, onProfileUpdated }) {
   const [theme, setTheme] = useState(getSavedHexaTheme());
   const [showThemes, setShowThemes] = useState(true);
@@ -8216,98 +8209,9 @@ function SettingsPage({ profile, session, onSignOut, onProfileUpdated }) {
   const [saved, setSaved] = useState(false);
   const [uiTick, setUiTick] = useState(0);
   const [showProfileEditor,setShowProfileEditor]=useState(false);
-  const [pushBusy, setPushBusy] = useState(false);
-  const [pushMessage, setPushMessage] = useState("");
-  const [pushPermission, setPushPermission] = useState(() => typeof window !== "undefined" && "Notification" in window ? Notification.permission : "unsupported");
-  const [pushSubscribed, setPushSubscribed] = useState(false);
-  const pushPublicKey = import.meta.env.VITE_HEXA_VAPID_PUBLIC_KEY || "";
   const { language, setLanguage } = useHexaLanguage();
 
   useEffect(() => { applyHexaTheme(theme); }, [theme]);
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      if (!profile?.id || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
-      try {
-        const registration = await navigator.serviceWorker.getRegistration("/");
-        const subscription = await registration?.pushManager?.getSubscription();
-        if (active) setPushSubscribed(Boolean(subscription));
-      } catch (error) {
-        console.warn("HEXA push subscription status could not be read:", error);
-      }
-    })();
-    return () => { active = false; };
-  }, [profile?.id]);
-
-  async function enableHexaPush() {
-    setPushBusy(true);
-    setPushMessage("");
-    try {
-      if (!profile?.id) throw new Error("Sign in to HEXAchi before enabling notifications.");
-      if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
-        throw new Error("This browser does not support web push notifications. Try an updated Chrome or Edge browser over HTTPS.");
-      }
-      if (!pushPublicKey) throw new Error("The VITE_HEXA_VAPID_PUBLIC_KEY environment variable is missing. Add the public VAPID key in Vercel and redeploy.");
-      const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
-      setPushPermission(permission);
-      if (permission !== "granted") throw new Error(permission === "denied" ? "Notifications are blocked in your browser settings. Allow them for this HEXAchi site, then try again." : "Notification permission was not granted.");
-
-      const registration = await navigator.serviceWorker.register("/hexa-sw.js", { scope: "/" });
-      await navigator.serviceWorker.ready;
-      let subscription = await registration.pushManager.getSubscription();
-      if (!subscription) {
-        subscription = await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: hexaDecodeVapidPublicKey(pushPublicKey),
-        });
-      }
-      const serialized = subscription.toJSON();
-      const endpoint = serialized.endpoint || subscription.endpoint;
-      const p256dh = serialized.keys?.p256dh;
-      const auth = serialized.keys?.auth;
-      if (!endpoint || !p256dh || !auth) throw new Error("The browser created an incomplete push subscription. Please try again.");
-
-      const { error } = await supabase.from("push_subscriptions").upsert({
-        user_id: profile.id,
-        endpoint,
-        p256dh,
-        auth,
-        subscription: serialized,
-        user_agent: navigator.userAgent,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: "endpoint" });
-      if (error) throw error;
-      setPushSubscribed(true);
-      setPushMessage("Notifications are enabled on this device. HEXAchi saved your push subscription.");
-    } catch (error) {
-      console.error("HEXA push enable failed:", error);
-      setPushMessage(error?.message || "Could not enable notifications. Please try again.");
-    } finally {
-      setPushBusy(false);
-    }
-  }
-
-  async function disableHexaPush() {
-    setPushBusy(true);
-    setPushMessage("");
-    try {
-      const registration = await navigator.serviceWorker.getRegistration("/");
-      const subscription = await registration?.pushManager?.getSubscription();
-      if (subscription) {
-        const endpoint = subscription.endpoint;
-        const { error } = await supabase.from("push_subscriptions").delete().eq("user_id", profile.id).eq("endpoint", endpoint);
-        if (error) throw error;
-        await subscription.unsubscribe();
-      }
-      setPushSubscribed(false);
-      setPushMessage("Push notifications have been disabled on this device.");
-    } catch (error) {
-      console.error("HEXA push disable failed:", error);
-      setPushMessage(error?.message || "Could not disable notifications.");
-    } finally {
-      setPushBusy(false);
-    }
-  }
   useEffect(() => {
     const onLanguage = () => setUiTick(v => v + 1);
     window.addEventListener("hexa-language-change", onLanguage);
@@ -8345,25 +8249,6 @@ function SettingsPage({ profile, session, onSignOut, onProfileUpdated }) {
         <Avatar src={profile?.avatar_url} name={profile?.full_name || profile?.username || "HEXA User"} size={64} />
         <div className="profile-settings-copy"><strong>{profile?.full_name || profile?.username || "HEXA User"}</strong><p>{profile?.username ? `@${profile.username}` : profile?.email || "HEXA account"}</p><small>{profile?.about || "Add an About description to your profile."}</small></div>
         <button type="button" className="hero-secondary" onClick={()=>setShowProfileEditor(true)}>Edit profile</button>
-      </div>
-
-      <div className="settings-section hexa-push-settings">
-        <div className="settings-section-heading" style={{cursor:"default"}}>
-          <div><strong>🔔 Real notifications</strong><span>Receive HEXAchi message and call alerts on this device, even when the app is in the background.</span></div>
-          <span className="settings-status">{pushSubscribed ? "Device connected" : "Not enabled"}</span>
-        </div>
-        <div className="hexa-push-panel" style={{padding:"16px 18px 18px",display:"grid",gap:12}}>
-          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
-            <div><strong style={{display:"block"}}>This device</strong><small style={{color:"var(--hexa-muted)"}}>Browser permission: {pushPermission === "granted" ? "Allowed" : pushPermission === "denied" ? "Blocked" : pushPermission === "unsupported" ? "Not supported" : "Not yet requested"}</small></div>
-            <span className="settings-status">{pushSubscribed ? "● Subscribed" : "○ Not subscribed"}</span>
-          </div>
-          <p style={{margin:0,color:"var(--hexa-muted)",fontSize:13,lineHeight:1.6}}>Enable browser push to register this device with HEXAchi. You can turn it off again at any time. Your browser must allow notifications.</p>
-          <div style={{display:"flex",gap:9,flexWrap:"wrap"}}>
-            {!pushSubscribed ? <button type="button" className="hero-primary" disabled={pushBusy} onClick={enableHexaPush}>{pushBusy ? "Enabling…" : "Enable notifications"}</button> : <button type="button" className="hero-secondary" disabled={pushBusy} onClick={disableHexaPush}>{pushBusy ? "Updating…" : "Disable on this device"}</button>}
-            <button type="button" className="hero-secondary" disabled={pushBusy} onClick={()=>{setPushPermission(typeof Notification !== "undefined" ? Notification.permission : "unsupported");setPushMessage("Permission status refreshed. If you changed browser permissions, reload HEXAchi and check again.");}}>Refresh status</button>
-          </div>
-          {pushMessage && <div role="status" aria-live="polite" style={{padding:"11px 13px",borderRadius:12,background:"var(--hexa-panel-2)",border:"1px solid var(--hexa-border)",fontSize:13,lineHeight:1.5}}>{pushMessage}</div>}
-        </div>
       </div>
 
       <div className="settings-section">
