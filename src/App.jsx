@@ -1695,6 +1695,62 @@ function Sidebar({
 }
 
 /* ============================================================
+   HEXACHI CENTRAL AD MANAGEMENT
+   Edit this one configuration to enable/disable placements or
+   change the number of content items between ads.
+   ============================================================ */
+const HEXACHI_AD_CONFIG = Object.freeze({
+  publisherId: "ca-pub-2459239137356408",
+  placements: {
+    home: { enabled: true, every: 25, slot: "7236242472", label: "HEXAchi Home" },
+    moments: { enabled: true, every: 3, slot: "3787952057", label: "HEXAchi Moments" },
+    groups: { enabled: true, every: 3, slot: "4582158979", label: "HEXAchi Groups" },
+    communities: { enabled: true, every: 3, slot: "2882064492", label: "HEXAchi Communities" },
+    channels: { enabled: true, every: 3, slot: "8853264838", label: "HEXAchi Channels" },
+  },
+});
+
+function shouldShowHexachiAd(section, zeroBasedIndex) {
+  const placement = HEXACHI_AD_CONFIG.placements[section];
+  if (!placement?.enabled || !Number.isFinite(placement.every) || placement.every < 1) return false;
+  return (zeroBasedIndex + 1) % placement.every === 0;
+}
+
+function HEXAchiAd({ section }) {
+  const adRef = useRef(null);
+  const placement = HEXACHI_AD_CONFIG.placements[section];
+
+  useEffect(() => {
+    if (!placement?.enabled || !adRef.current || typeof window === "undefined") return;
+    const node = adRef.current;
+    if (node.dataset.hexaAdRequested === "true") return;
+    node.dataset.hexaAdRequested = "true";
+    try {
+      // The AdSense loader is installed once globally by App().
+      (window.adsbygoogle = window.adsbygoogle || []).push({});
+    } catch (error) {
+      console.warn(`HEXAchi ${section} AdSense initialisation:`, error);
+    }
+  }, [section, placement?.enabled]);
+
+  if (!placement?.enabled) return null;
+  return (
+    <div className={`hexachi-ad-unit hexachi-ad-${section}`} aria-label="Advertisement">
+      <span className="hexachi-ad-label">ADVERTISEMENT</span>
+      <ins
+        ref={adRef}
+        className="adsbygoogle"
+        style={{ display: "block", width: "100%", minHeight: 90 }}
+        data-ad-client={HEXACHI_AD_CONFIG.publisherId}
+        data-ad-slot={placement.slot}
+        data-ad-format="auto"
+        data-full-width-responsive="true"
+      />
+    </div>
+  );
+}
+
+/* ============================================================
    TOPBAR
    ============================================================ */
 
@@ -1971,17 +2027,17 @@ function NexusHome({ profile, setActivePage }) {
         <div className="nexus-feed-main">
           <div className="nexus-section-head"><div><span className="nexus-kicker">MAIN POSTS · PULSE</span><h2>The HEXAchi feed</h2><p>A home for thoughts, photos, updates and conversations that deserve more than 24 hours.</p></div><button className="hero-primary" onClick={() => setComposerOpen(true)}>＋ Create post</button></div>
           {feedError && <div className="nexus-feed-error"><span>!</span><div><b>Feed notice</b><small>{feedError}</small></div><button onClick={() => setFeedError("")}>×</button></div>}
-          {loading && !posts.length ? <div className="nexus-post-skeleton-stack">{Array.from({length:3}).map((_,i)=><div className="nexus-post-skeleton" key={i}/>)}</div> : posts.length ? posts.map((post, index) => {
+          {loading && !posts.length ? <div className="nexus-post-skeleton-stack">{Array.from({length:3}).map((_,i)=><div className="nexus-post-skeleton" key={i}/>)}</div> : posts.length ? posts.flatMap((post, index) => {
             const owner = postProfiles[post.user_id] || (post.user_id === profile.id ? profile : null);
             const mood = MOMENT_MOODS.find((item) => item[0] === post.metadata?.mood) || MOMENT_MOODS[0];
             const postComments = comments[post.id] || [];
-            return <article className={`nexus-post-card ${index === 0 ? "is-featured" : ""}`} key={post.id}>
+            return [<article className={`nexus-post-card ${index === 0 ? "is-featured" : ""}`} key={post.id}>
               <div className="nexus-post-topline"><div className="nexus-post-author"><Avatar src={owner?.avatar_url} name={owner?.full_name || owner?.username || "HEXA User"} size={46} online={post.user_id === profile.id}/><div><strong>{owner?.full_name || owner?.username || "HEXA User"}</strong><span>@{owner?.username || "hexachi"} · {hexachiFormatRelativeTime(post.created_at)}</span></div></div><div className="nexus-post-mood">{mood[1]} {mood[2]}</div></div>
               <div className="nexus-post-content">{post.text && <p>{post.text}</p>}{post.media_url && (post.media_type === "video" ? <video controls playsInline src={post.media_url}/> : <img src={post.media_url} alt="HEXAchi post"/> )}</div>
               <div className="nexus-post-meta"><span>✦ Main post</span><span>∞ stays in your feed</span></div>
               <div className="nexus-post-actions"><button className={liked[post.id] ? "active" : ""} onClick={() => togglePostLike(post)}> {liked[post.id] ? "♥" : "♡"} <span>{likeCounts[post.id] || 0}</span></button><button onClick={() => toggleComments(post.id)}>💬 <span>{commentCounts[post.id] || 0}</span></button><button onClick={() => setFeedError("Share links can be added to this post from the Share action in a future backend migration.")}>↗ <span>Share</span></button><button onClick={() => navigator.clipboard?.writeText(`${window.location.origin}/posts/${post.id}`).then(() => setFeedError("Post link copied."))}>🔗 <span>Copy link</span></button></div>
               {openComments === post.id && <div className="nexus-post-comments"><div className="nexus-comments-head"><strong>Conversation</strong><span>{postComments.length} replies</span></div><div className="nexus-comments-list">{postComments.length ? postComments.map((comment) => <div className="nexus-comment" key={comment.id}><Avatar src={comment.profile?.avatar_url} name={comment.profile?.full_name || comment.profile?.username || "HEXA User"} size={32}/><div><b>{comment.profile?.full_name || comment.profile?.username || "HEXA User"}</b><p>{comment.text}</p><small>{hexachiFormatRelativeTime(comment.created_at)}</small></div></div>) : <div className="nexus-empty-comments">Be the first person to reply.</div>}</div><form onSubmit={(event) => addPostComment(event, post.id)} className="nexus-comment-form"><Avatar src={profile.avatar_url} name={myProfileName} size={30}/><input name="comment" placeholder="Add to the conversation…" maxLength={1000}/><button type="submit">Send</button></form></div>}
-            </article>;
+            </article>, ...(shouldShowHexachiAd("home", index) ? [<HEXAchiAd key={`hexa-ad-home-${post.id}`} section="home"/>] : [])];
           }) : <div className="nexus-empty-feed"><div className="nexus-empty-orb">✦</div><h3>Your feed is waiting.</h3><p>Create the first main post and give your HEXAchi world something to remember.</p><button className="hero-primary" onClick={() => setComposerOpen(true)}>Create the first post</button></div>}
         </div>
         <aside className="nexus-side-rail">
@@ -6776,7 +6832,7 @@ function CreateEntityModal({ type, profile, onClose, onCreated }) {
 function GroupsPage({ profile, onOpenChat }) {
   const [groups,setGroups]=useState([]);const[show,setShow]=useState(false);const[loading,setLoading]=useState(true);
   useEffect(()=>{(async()=>{const {data}=await supabase.from("conversations").select("*").eq("type","group").order("created_at",{ascending:false});setGroups(data||[]);setLoading(false)})();},[]);
-  return <section className="workspace-page"><div className="page-heading"><div className="page-heading-icon">👥</div><div><h1>Groups</h1><p>Create group conversations and manage members.</p></div><button className="hero-primary heading-action" onClick={()=>setShow(true)}>＋ Create Group</button></div><div className="entity-grid">{loading?<div className="coming-card"><h2>Loading groups…</h2></div>:groups.length?groups.map(g=><button className="entity-card" key={g.id} onClick={()=>onOpenChat?.({...g,kind:"group",online:true})}><Avatar name={g.name} size={54}/><strong>{g.name}</strong><span>{g.description||"HEXA group conversation"}</span></button>):<div className="coming-card"><div>👥</div><h2>Your groups</h2><p>No groups yet. Create one and add HEXA users.</p></div>}</div>{show&&<CreateEntityModal type="Group" profile={profile} onClose={()=>setShow(false)} onCreated={g=>setGroups(x=>[g,...x])}/>}</section>;
+  return <section className="workspace-page"><div className="page-heading"><div className="page-heading-icon">👥</div><div><h1>Groups</h1><p>Create group conversations and manage members.</p></div><button className="hero-primary heading-action" onClick={()=>setShow(true)}>＋ Create Group</button></div><div className="entity-grid">{loading?<div className="coming-card"><h2>Loading groups…</h2></div>:groups.length?groups.flatMap((g,index)=>[<button className="entity-card" key={g.id} onClick={()=>onOpenChat?.({...g,kind:"group",online:true})}><Avatar name={g.name} size={54}/><strong>{g.name}</strong><span>{g.description||"HEXA group conversation"}</span></button>,...(shouldShowHexachiAd("groups",index)?[<HEXAchiAd key={`hexa-ad-group-${g.id}`} section="groups"/>]:[])]):<div className="coming-card"><div>👥</div><h2>Your groups</h2><p>No groups yet. Create one and add HEXA users.</p></div>}</div>{show&&<CreateEntityModal type="Group" profile={profile} onClose={()=>setShow(false)} onCreated={g=>setGroups(x=>[g,...x])}/>}</section>;
 }
 
 function CommunitiesPage({ profile }) {
@@ -6819,13 +6875,14 @@ function CommunitiesPage({ profile }) {
         {loading ? (
           <div className="coming-card"><h2>Loading communities…</h2></div>
         ) : items.length ? (
-          items.map(c => (
+          items.flatMap((c, index) => ([
             <div className="entity-card" key={c.id}>
               <Avatar name={c.name} size={54}/>
               <strong>{c.name}</strong>
               <span>{c.description || "HEXA community"}</span>
-            </div>
-          ))
+            </div>,
+            ...(shouldShowHexachiAd("communities", index) ? [<HEXAchiAd key={`hexa-ad-community-${c.id}`} section="communities"/>] : []),
+          ]))
         ) : (
           <div className="coming-card">
             <div>◉</div><h2>Your communities</h2><p>Create a community and add your groups.</p>
@@ -6841,7 +6898,7 @@ function ChannelsPage({ profile }) {
   const[channels,setChannels]=useState([]);const[name,setName]=useState("");const[creating,setCreating]=useState(false);
   useEffect(()=>{supabase.from("conversations").select("*").eq("type","group").order("created_at",{ascending:false}).then(({data})=>setChannels((data||[]).filter(x=>x.metadata?.channel===true||/^channel:/i.test(x.name||""))))},[]);
   async function create(){if(!name.trim())return;setCreating(true);const {data,error}=await supabase.from("conversations").insert({type:"group",name:`channel:${name.trim()}`,created_by:profile.id,owner_id:profile.id}).select("*").single();if(error)alert(error.message);else{await supabase.from("conversation_members").insert({conversation_id:data.id,user_id:profile.id,is_admin:true});setChannels(x=>[data,...x]);setName("")}setCreating(false)}
-  return <section className="workspace-page"><div className="page-heading"><div className="page-heading-icon">▣</div><div><h1>Channels</h1><p>Broadcast-style HEXA spaces.</p></div></div><div className="settings-card"><div><strong>Create a channel</strong><p>Channels use the existing group conversation infrastructure.</p></div><input className="modal-input" style={{maxWidth:300}} value={name} onChange={e=>setName(e.target.value)} placeholder="Channel name"/><button onClick={create} disabled={creating}>Create</button></div><div className="entity-grid">{channels.map(c=><div className="entity-card" key={c.id}><strong>{String(c.name).replace(/^channel:/i,"")}</strong><span>Channel</span></div>)}</div></section>;
+  return <section className="workspace-page"><div className="page-heading"><div className="page-heading-icon">▣</div><div><h1>Channels</h1><p>Broadcast-style HEXA spaces.</p></div></div><div className="settings-card"><div><strong>Create a channel</strong><p>Channels use the existing group conversation infrastructure.</p></div><input className="modal-input" style={{maxWidth:300}} value={name} onChange={e=>setName(e.target.value)} placeholder="Channel name"/><button onClick={create} disabled={creating}>Create</button></div><div className="entity-grid">{channels.flatMap((c,index)=>[<div className="entity-card" key={c.id}><strong>{String(c.name).replace(/^channel:/i,"")}</strong><span>Channel</span></div>,...(shouldShowHexachiAd("channels",index)?[<HEXAchiAd key={`hexa-ad-channel-${c.id}`} section="channels"/>]:[])])}</div></section>;
 }
 
 const MOMENT_MOODS = [
@@ -7243,7 +7300,7 @@ function StatusPage({ profile }) {
     {statusError && <div className="settings-card status-error"><strong>Status</strong><p>{statusError}</p><button onClick={() => setStatusError("")}>Dismiss</button></div>}
     <div className="status-row status-scroll-row">
       <button className="create-status-card" onClick={() => setShow(true)}><div className="create-status-plus">＋</div><strong>Create Moment</strong><span>Text, photo or video</span></button>
-      {loading ? <div className="coming-card"><h2>Loading statuses…</h2></div> : statuses.map((s) => <button key={s.id} className={`status-card moments-story-card ${viewed[s.id] ? "seen" : "unseen"}`} onClick={() => openStatus(s)}><div className="status-preview">{s.media_url && s.media_type === "image" ? <img src={s.media_url} alt=""/> : s.media_url && s.media_type === "video" ? <video src={s.media_url} muted playsInline/> : <span className="moment-text-preview">Aa</span>}<span className="moment-story-badge">{viewed[s.id] ? "Viewed" : "New"}</span></div><div className="moment-card-body"><div className="moment-card-author"><Avatar src={s.user_id === profile.id ? profile.avatar_url : ""} name={s.user_id === profile.id ? (profile.full_name || profile.username || "You") : "HEXA User"} size={32}/><div><strong>{s.user_id === profile.id ? (profile.full_name || profile.username || "You") : "HEXA User"}</strong><small>{s.created_at ? new Date(s.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</small></div></div><div className="moment-card-tags"><span>{MOMENT_MOODS.find((m) => m[0] === s.metadata?.mood)?.[1] || "✨"} {MOMENT_MOODS.find((m) => m[0] === s.metadata?.mood)?.[2] || "Spark"}</span><span>⏳ {s.metadata?.duration_label || "30 days"}</span>{s.metadata?.location && <span>📍</span>}{s.metadata?.capsule && new Date(s.metadata.capsule).getTime() > Date.now() && <span>🔮 Sealed</span>}</div><p>{s.description || s.text || "Media Moment"}</p>{s.metadata?.thought && <div className="moment-card-thought">🧠 {String(s.metadata.thought).slice(0, 100)}{String(s.metadata.thought).length > 100 ? "…" : ""}</div>}<div className="moment-card-stats"><span>❤️ {counts[s.id] || 0}</span><span>👁 {counts[`${s.id}:views`] || 0}</span><span>💬 {counts[`${s.id}:comments`] || 0}</span></div></div></button>)}
+      {loading ? <div className="coming-card"><h2>Loading statuses…</h2></div> : statuses.flatMap((s, index) => [<button key={s.id} className={`status-card moments-story-card ${viewed[s.id] ? "seen" : "unseen"}`} onClick={() => openStatus(s)}><div className="status-preview">{s.media_url && s.media_type === "image" ? <img src={s.media_url} alt=""/> : s.media_url && s.media_type === "video" ? <video src={s.media_url} muted playsInline/> : <span className="moment-text-preview">Aa</span>}<span className="moment-story-badge">{viewed[s.id] ? "Viewed" : "New"}</span></div><div className="moment-card-body"><div className="moment-card-author"><Avatar src={s.user_id === profile.id ? profile.avatar_url : ""} name={s.user_id === profile.id ? (profile.full_name || profile.username || "You") : "HEXA User"} size={32}/><div><strong>{s.user_id === profile.id ? (profile.full_name || profile.username || "You") : "HEXA User"}</strong><small>{s.created_at ? new Date(s.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</small></div></div><div className="moment-card-tags"><span>{MOMENT_MOODS.find((m) => m[0] === s.metadata?.mood)?.[1] || "✨"} {MOMENT_MOODS.find((m) => m[0] === s.metadata?.mood)?.[2] || "Spark"}</span><span>⏳ {s.metadata?.duration_label || "30 days"}</span>{s.metadata?.location && <span>📍</span>}{s.metadata?.capsule && new Date(s.metadata.capsule).getTime() > Date.now() && <span>🔮 Sealed</span>}</div><p>{s.description || s.text || "Media Moment"}</p>{s.metadata?.thought && <div className="moment-card-thought">🧠 {String(s.metadata.thought).slice(0, 100)}{String(s.metadata.thought).length > 100 ? "…" : ""}</div>}<div className="moment-card-stats"><span>❤️ {counts[s.id] || 0}</span><span>👁 {counts[`${s.id}:views`] || 0}</span><span>💬 {counts[`${s.id}:comments`] || 0}</span></div></div></button>,...(shouldShowHexachiAd("moments",index)?[<HEXAchiAd key={`hexa-ad-moment-${s.id}`} section="moments"/>]:[])])}
     </div>
     {show && <div className="modal-backdrop" onClick={() => !posting && setShow(false)}><div className="status-modal" onClick={(e) => e.stopPropagation()}><div className="modal-header"><div><h2>Create Moment</h2><p>Share something with your contacts.</p></div><button type="button" onClick={() => !posting && setShow(false)}>×</button></div><form onSubmit={create}><textarea className="modal-input modal-textarea" value={text} onChange={(e) => setText(e.target.value)} placeholder="What happened?" maxLength={HEXA_MAX_MESSAGE_LENGTH}/><input className="modal-input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Caption / description" maxLength={1000}/><textarea className="modal-input modal-textarea moment-thought-input" value={thought} onChange={(e) => setThought(e.target.value)} placeholder="🧠 What were you thinking? (optional)" maxLength={1400}/><div className="moment-lab-grid"><label><span>Mood</span><select className="modal-input" value={mood} onChange={(e) => setMood(e.target.value)}>{MOMENT_MOODS.map(([id, emoji, name]) => <option key={id} value={id}>{emoji} {name}</option>)}</select></label><label><span>Moment type</span><select className="modal-input" value={momentKind} onChange={(e) => setMomentKind(e.target.value)}>{MOMENT_KINDS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label><label><span>Life span</span><select className="modal-input" value={duration} onChange={(e) => setDuration(e.target.value)}>{MOMENT_DURATIONS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label></div><div className="moment-tools-row"><button type="button" className={`moment-tool ${momentLocation ? "active" : ""}`} onClick={locateMoment} disabled={gettingLocation}>📍 {gettingLocation ? "Locating…" : momentLocation ? "Location attached" : "Add location"}</button><label className="moment-tool capsule-tool"><input type="datetime-local" value={lockUntil} onChange={(e) => setLockUntil(e.target.value)}/><span>🔮 Time Capsule</span></label></div><button type="button" className="media-picker" onClick={() => fileRef.current?.click()} disabled={posting}><span>📷</span><div><strong>{file ? file.file.name : "Add photo or video"}</strong><small>Camera, gallery or laptop file</small></div></button><input ref={fileRef} hidden type="file" accept="image/*,video/*" capture="environment" onChange={pick}/>{file && <div className="status-media-preview">{file.kind === "video" ? <video controls src={file.url}/> : <img src={file.url} alt="Preview"/>}</div>}<div className="moment-dna-preview"><strong>Moment DNA</strong><div>{[file?.kind === "video" ? "video" : file ? "photo" : "text", thought.trim() ? "thought" : null, mood, momentKind, momentLocation ? "location" : null].filter(Boolean).map((item, i) => <span key={`${item}-${i}`}>{item === "location" ? "📍 location" : item === "thought" ? "🧠 thought" : MOMENT_MOODS.find((m) => m[0] === item) ? `${MOMENT_MOODS.find((m) => m[0] === item)[1]} ${MOMENT_MOODS.find((m) => m[0] === item)[2]}` : MOMENT_KINDS.find((m) => m[0] === item) ? `🧩 ${MOMENT_KINDS.find((m) => m[0] === item)[1]}` : item === "photo" ? "📸 photo" : item === "video" ? "🎬 video" : "Aa text"}</span>)}</div></div><button className="hero-primary" type="submit" disabled={posting}>{posting ? "Creating…" : "Create Living Moment"}</button></form></div></div>}
     {viewer && (
@@ -11253,6 +11310,16 @@ const HEXA_WHITE_THEME_CSS = `
 
 
 const HEXA_MOMENTS_CSS = `
+/* HEXAchi central AdSense placements */
+.hexachi-ad-unit{box-sizing:border-box;display:block;width:100%;min-width:0;margin:16px 0 20px;padding:10px 12px;border:1px solid var(--hexa-border);border-radius:16px;background:rgba(255,255,255,.018);overflow:hidden}
+.hexachi-ad-label{display:block;margin:0 0 7px;color:var(--hexa-muted);font-size:9px;font-weight:800;letter-spacing:.14em;text-align:left}
+.hexachi-ad-unit ins.adsbygoogle{display:block;width:100%;min-height:90px}
+.entity-grid>.hexachi-ad-unit{grid-column:1/-1;align-self:stretch}
+.status-row>.hexachi-ad-unit{flex:0 0 min(320px,82vw);width:min(320px,82vw);min-width:min(320px,82vw);height:245px;margin:0;display:flex;flex-direction:column;justify-content:center}
+.status-row>.hexachi-ad-unit ins.adsbygoogle{min-height:180px}
+.nexus-feed-main>.hexachi-ad-unit{max-width:100%}
+@media(max-width:720px){.hexachi-ad-unit{margin:12px 0 16px;padding:8px;border-radius:13px}.hexachi-ad-unit ins.adsbygoogle{min-height:82px}.status-row>.hexachi-ad-unit{height:245px}}
+
 /* Facebook-style Moments polish */
 .moments-story-card{position:relative}.moments-story-card .status-preview{overflow:hidden}.moments-story-card .status-preview img,.moments-story-card .status-preview video{width:100%;height:100%;object-fit:cover}.moments-story-actions{position:static!important;display:flex!important;gap:6px!important;flex-wrap:wrap!important}.moments-story-actions button{min-width:38px}.moments-story-actions button.active{background:#fff!important;color:#111!important}.moments-share-menu{position:absolute;right:14px;bottom:58px;z-index:50;width:220px;background:#fff;color:#111;border-radius:14px;padding:6px;box-shadow:0 18px 50px rgba(0,0,0,.35)}.moments-share-menu button{width:100%;display:block;text-align:left;padding:10px;border:0;background:transparent;color:#111;border-radius:9px}.moments-share-menu button:hover{background:#f3f4f6}.status-comments{background:rgba(0,0,0,.25);border-radius:12px}.status-comment-form input{outline:none}.status-comment-form button{min-width:68px}.moment-share-inline{margin-left:auto}.status-card{transition:transform .18s ease,box-shadow .18s ease}.status-card:hover{transform:translateY(-2px)}
 @media(max-width:700px){.moments-share-menu{right:8px;bottom:54px}.moments-story-actions{gap:4px!important}.moments-story-actions button{min-width:34px;padding:7px}.story-stats{gap:10px;font-size:11px}}
